@@ -52,6 +52,7 @@ source("Ess_Fishmip_data/Useful_functions.R")
 source("dynamic_seal_trial/seal_prey_switching.R")
 source("dynamic_seal_trial/seal_diet_data.R")
 source("dynamic_seal_trial/seal_pup_survival.R")
+source("dynamic_seal_trial/seal_energetics.R")      # used if the model was calibrated with it
 source("dynamic_seal_trial/starvation_mortality.R")
 quietly <- function(expression) suppressWarnings(suppressMessages(expression))
 region_area_m2 <- 146360555008

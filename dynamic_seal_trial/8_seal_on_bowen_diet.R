@@ -29,6 +29,8 @@
 suppressPackageStartupMessages({library(mizer); library(therMizer)})
 source("Ess_Fishmip_data/Useful_functions.R")
 source("dynamic_seal_trial/seal_diet_data.R")
+source("dynamic_seal_trial/seal_energetics.R")
+source("dynamic_seal_trial/starvation_mortality.R")
 quietly <- function(expression) suppressWarnings(suppressMessages(expression))
 region_area_m2 <- 146360555008
 work_folder <- Sys.getenv("SC")
@@ -76,6 +78,21 @@ eaten_by_seals <- function(p) {
 }
 solve_steady <- function(p) quietly(steady(p, t_max = 300, progress_bar = FALSE,
                                            preserve = "erepro"))
+# With measured seal metabolism, settling can fail if the prey shift so far
+# that adult seals cannot breed; then the seals are fed a quarter more and
+# the settling is tried again.
+if (Sys.getenv("SEAL_METABOLISM", "measured") == "measured") {
+  settle_without_seal_feeding_retry <- solve_steady
+  solve_steady <- function(p) {
+    for (attempt in 1:6) {
+      settled <- tryCatch(settle_without_seal_feeding_retry(p), error = function(e) NULL)
+      if (!is.null(settled)) return(settled)
+      cat("  settling failed (seals could not breed); seals fed a quarter more and tried again\n")
+      p <- scale_seal_search(p, 1.25)
+    }
+    stop("settling failed six times")
+  }
+}
 
 # ---- The seal eats fish and outside food only, at the measured prey sizes ----
 
@@ -91,6 +108,38 @@ given$sigma[given$species == "Grey Seal"] <- seal_prey_size_spread
 params@given_species_params <- given
 params <- quietly(setPredKernel(params))
 
+# The seal's metabolism from measured energetics, and starvation mortality
+# for fish and seals (seal_energetics.R, starvation_mortality.R), unless
+# SEAL_METABOLISM=paper2, which keeps Paper 2's fish-like seal metabolism.
+seal_metabolism_source <- Sys.getenv("SEAL_METABOLISM", "measured")
+stopifnot(seal_metabolism_source %in% c("measured", "paper2"))
+#
+# With the measured metabolism the seal's largest size is set to the weight
+# of an adult female, 200 kg (SEAL_LARGEST_KG), instead of the male 300 kg.
+# The model has one sex. At 300 kg, 1.7 x Kleiber needs about 2.7 t of fish a
+# year, far above the 1.73 t per seal of Mohn & Bowen; at 200 kg the two
+# agree. Females also set pup production. The seal's maturity size (150 kg)
+# is unchanged.
+if (seal_metabolism_source == "measured") {
+  seal_largest_weight <- as.numeric(Sys.getenv("SEAL_LARGEST_KG", "200")) * 1000
+  given <- params@given_species_params
+  for (column in intersect(c("w_max", "w_repro_max", "w_inf"), names(params@species_params))) {
+    params@species_params[[column]][is_seal] <- seal_largest_weight
+    if (column %in% names(given)) given[[column]][given$species == "Grey Seal"] <- seal_largest_weight
+  }
+  params@given_species_params <- given
+  params <- quietly(setReproduction(params))
+  seal_abundance <- params@initial_n["Grey Seal", ]
+  seals_before <- seals_in_thousands(params)
+  seal_abundance[params@w > seal_largest_weight] <- 0
+  params@initial_n["Grey Seal", ] <- seal_abundance
+  params@initial_n["Grey Seal", ] <- params@initial_n["Grey Seal", ] * seals_before /
+    seals_in_thousands(params)
+
+  params <- add_starvation_mortality(add_seal_measured_metabolism(params))
+
+}
+
 outside_food <- ext_encounter(params)
 outside_food["Grey Seal", ] <- 0
 ext_encounter(params) <- outside_food
@@ -102,12 +151,82 @@ params <- quietly(setInteraction(params, interaction = interaction_matrix))
 
 # ---- Adjust preference and search rate until amount and proportions match ----
 
+# With measured metabolism, a seal of every size eats in the same proportion
+# to its metabolic need. Seals' daily rations scale with metabolism; mizer's
+# fish-style rule for how search rate grows with size gave small seals a
+# third of their need while large ones had all of theirs. So the seal's
+# search rate at each size is reshaped until food eaten divided by
+# metabolic need is the same at every size (within 2%), with its average
+# kept. The calibration then sets only the overall level.
+seal_food_over_need <- function(p) {
+  seal_sizes <- p@initial_n["Grey Seal", ] > 0
+  food <- (1 - getFeedingLevel(p)["Grey Seal", ]) * getEncounter(p)["Grey Seal", ]
+  need <- seal_metabolism_g_per_year(p@w) / seal_assimilation_efficiency
+  ratio <- food / need
+  ratio[!seal_sizes] <- NA
+  ratio
+}
+shape_seal_search_to_need <- function(p) {
+  for (round in 1:20) {
+    ratio <- seal_food_over_need(p)
+    if (max(abs(ratio / mean(ratio, na.rm = TRUE) - 1), na.rm = TRUE) < 0.02) break
+    adjustment <- mean(ratio, na.rm = TRUE) / ratio
+    adjustment[is.na(adjustment)] <- 1
+    search_volume <- p@search_vol
+    search_volume["Grey Seal", ] <- search_volume["Grey Seal", ] * adjustment
+    p <- setSearchVolume(p, search_vol = search_volume)
+    outside_food <- ext_encounter(p)
+    outside_food["Grey Seal", ] <- outside_food["Grey Seal", ] * adjustment
+    ext_encounter(p) <- outside_food
+  }
+  p
+}
+# Age (years) at which a seal reaches its maturity size, from its growth rate
+# in the given state.
+seal_age_at_maturity <- function(p) {
+  seal_sizes <- p@initial_n["Grey Seal", ] > 0
+  growth <- quietly(getEGrowth(p))["Grey Seal", ]
+  age <- cumsum(ifelse(seal_sizes, p@dw / pmax(growth, 1e-12), 0))
+  approx(p@w[seal_sizes], age[seal_sizes], p@species_params$w_mat[is_seal])$y
+}
+# With measured metabolism, the amount seals eat is set so that they reach
+# maturity size (150 kg) at this age, instead of from a ration per seal.
+# Female grey seals at Sable Island first give birth at 5.6-6.5 years (den
+# Heyer, Bowen & McMillan 2013, DFO Res. Doc. 2013/021), about a year after
+# maturity. The fish eaten per seal then follows from the energetics and is
+# reported against Mohn & Bowen's 1.73 t.
+seal_age_at_maturity_target <- 5
+scale_seal_search <- function(p, factor) {
+  search_volume <- p@search_vol
+  search_volume["Grey Seal", ] <- search_volume["Grey Seal", ] * factor
+  p <- setSearchVolume(p, search_vol = search_volume)
+  outside_food <- ext_encounter(p)
+  outside_food["Grey Seal", ] <- outside_food["Grey Seal", ] * factor
+  ext_encounter(p) <- outside_food
+  p
+}
+if (seal_metabolism_source == "measured") {
+  # Start with every seal eating a quarter more than its metabolism needs.
+  for (step in 1:30) {
+    params <- shape_seal_search_to_need(params)
+    average_ratio <- mean(seal_food_over_need(params), na.rm = TRUE)
+    if (abs(average_ratio / 1.25 - 1) < 0.03) break
+    params <- scale_seal_search(params, min(3, max(1 / 3, 1.25 / average_ratio)))
+  }
+  cat(sprintf("seal largest size %.0f kg; seal food / metabolic need at the start: %.2f to %.2f\n",
+              seal_largest_weight / 1000, min(seal_food_over_need(params), na.rm = TRUE),
+              max(seal_food_over_need(params), na.rm = TRUE)))
+}
+
 for (pass in 1:40) {
   eaten <- eaten_by_seals(params)
   share_now <- eaten / sum(eaten)
   amount_error <- sum(eaten) / target_total_kt
   share_error <- max(abs(share_now[names(bowen_share)] - bowen_share))
-  if (pass > 1 && abs(amount_error - 1) < 0.03 && share_error < 0.01) break
+  amount_settled <- if (seal_metabolism_source == "measured") {
+    abs(seal_age_at_maturity(params) / seal_age_at_maturity_target - 1) < 0.05
+  } else abs(amount_error - 1) < 0.03
+  if (pass > 1 && amount_settled && share_error < 0.01) break
 
   # Preference for each species moves towards its target share. The largest
   # preference is kept at 1; the search rate carries the overall amount.
@@ -122,10 +241,34 @@ for (pass in 1:40) {
   interaction_matrix["Grey Seal", fish] <- preference / max(preference)
   params <- quietly(setInteraction(params, interaction = interaction_matrix))
 
+  # The search rate is set from the amount eaten AFTER the preferences have
+  # changed. Setting it from the amount before let a fall in preference cut
+  # the seals' food far below their needs, and with measured metabolism they
+  # then starved.
+  amount_error <- sum(eaten_by_seals(params)) / target_total_kt
   search_step <- min(2.5, max(0.5, (1 / amount_error)^0.6))
+  if (seal_metabolism_source == "measured") {
+    # Slower growth than the target needs more food; faster needs less.
+    search_step <- min(1.5, max(0.67,
+                                (seal_age_at_maturity(params) / seal_age_at_maturity_target)^0.5))
+  }
   search_volume <- params@search_vol
   search_volume["Grey Seal", ] <- search_volume["Grey Seal", ] * search_step
   params <- setSearchVolume(params, search_vol = search_volume)
+  if (seal_metabolism_source == "measured") {
+    params <- shape_seal_search_to_need(params)
+    # Never let the seals go hungry between passes: with measured metabolism
+    # a seal that cannot cover its needs dies, and one bad pass would remove
+    # them. The floor is 1.2 times their need, to leave room for the prey to
+    # shift while the model settles; the consumption target is about 1.5
+    # times their need, so the floor does not bind once the calibration has
+    # settled.
+    for (step in 1:20) {
+      food_over_need <- mean(seal_food_over_need(params), na.rm = TRUE)
+      if (food_over_need >= 1.2) break
+      params <- scale_seal_search(params, min(3, 1.25 / food_over_need))
+    }
+  }
 
   # Outside food in fixed proportion to the fish the seal encounters.
   outside_food <- ext_encounter(params)
@@ -139,6 +282,11 @@ for (pass in 1:40) {
   params@initial_n["Grey Seal", ] <- params@initial_n["Grey Seal", ] * seal_scale
   params <- quietly(matchBiomasses(params, species = fish))
   eaten <- eaten_by_seals(params)
+  if (seal_metabolism_source == "measured") {
+    cat(sprintf("pass %2d: age at maturity %.1f years (target %.0f) | food / metabolic need %.2f\n",
+                pass, seal_age_at_maturity(params), seal_age_at_maturity_target,
+                mean(seal_food_over_need(params), na.rm = TRUE)))
+  }
   cat(sprintf("pass %2d: seals eat %5.1f kt of fish (target %.1f) | sand lance %4.1f%% cod %4.1f%% | fish %.2f g/m2 | seal feeding level %.2f\n",
               pass, sum(eaten), target_total_kt, 100 * eaten["Sand Lance"] / sum(eaten),
               100 * eaten["Atlantic Cod"] / sum(eaten),
@@ -236,6 +384,30 @@ sand_lance_biomass <- params@initial_n["Sand Lance", ] * params@w * params@dw
 cat(sprintf("seal predation mortality on sand lance: %.3f per year (biomass weighted)\n",
             sum(params@interaction["Grey Seal", "Sand Lance"] * seal_pred_rate *
                   sand_lance_biomass) / sum(sand_lance_biomass)))
+
+# The seal's energy budget in the calibrated state: what it eats against what
+# its metabolism needs, and how fast it grows.
+seal_row <- which(is_seal)
+seal_numbers_by_size <- params@initial_n[seal_row, ] * params@dw
+seal_sizes <- seal_numbers_by_size > 0
+seal_energy <- quietly(getEReproAndGrowth(params))[seal_row, ]
+seal_growth <- quietly(getEGrowth(params))[seal_row, ]
+age_at_size <- cumsum(ifelse(seal_sizes, params@dw / pmax(seal_growth, 1e-12), 0))
+cat(sprintf("\nseal metabolism: %s | mean seal weight %.0f kg | age at 50, 100, 150, 200 kg: %s years\n",
+            seal_metabolism_source,
+            sum(seal_numbers_by_size * params@w) / sum(seal_numbers_by_size) / 1000,
+            paste(sprintf("%.1f", approx(params@w[seal_sizes] / 1000, age_at_size[seal_sizes],
+                                         c(50, 100, 150, 200))$y), collapse = ", ")))
+if (seal_metabolism_source == "measured") {
+  cat(sprintf("seal food / metabolic need: %.2f to %.2f across sizes\n",
+              min(seal_food_over_need(params), na.rm = TRUE),
+              max(seal_food_over_need(params), na.rm = TRUE)))
+}
+cat(sprintf("seal sizes with an energy deficit: %d of %d | starvation mortality on seals, largest: %.3f per year\n",
+            sum(seal_energy[seal_sizes] < 0), sum(seal_sizes),
+            if (seal_metabolism_source == "measured")
+              max(starvation_mortality_from(params, quietly(getEReproAndGrowth(params)))[seal_row, seal_sizes])
+            else NA))
 
 saveRDS(list(params = params, seal_feeding_level = seal_feeding_level,
              target_share = target_share, calibrated_share = bowen_share),
