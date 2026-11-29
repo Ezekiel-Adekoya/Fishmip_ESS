@@ -86,6 +86,17 @@ Rscript dynamic_seal_trial/plot_seal_on_bowen_diet.R
   the diet script 8 calibrates to in small bounded steps so the projected diet
   comes closer to the measured one in both periods, and finishes on the best
   round. It runs scripts 8 and 5 itself.
+- `seal_pup_survival.R`: density-dependent mortality on seal pups. The share
+  of pups surviving falls with the number born (theta-logistic, as in the
+  DFO assessments). Script 9 uses it unless `PUP_SURVIVAL=rmax`.
+- `starvation_mortality.R`: fish and seals that cannot cover their
+  metabolism die at deficit / (reserve fraction x weight). On unless
+  `STARVATION=0`. Seal metabolism is so low that it hardly ever acts on
+  seals (handover section 37).
+- Script 9 options for long-run checks: `YEARS_AFTER_2010=300` holds
+  climate and effort at their 2001-2010 averages after 2010, `UNFISHED=1`
+  turns fishing off in every year, `RUN_FILE` names the output.
+  `plot_long_term_checks.R` draws the runs side by side.
 - A check on any of these models must load therMizer as well as mizer.
   Without it the temperature effect is silently left out and a steady model
   looks as if it drifts.

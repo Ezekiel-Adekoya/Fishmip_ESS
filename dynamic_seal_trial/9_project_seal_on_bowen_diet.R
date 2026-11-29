@@ -27,6 +27,21 @@
 # SEAL_RATES_FROM names an earlier run file to take the seal's three fitted
 # values from, instead of fitting them again.
 #
+# STARVATION=0 turns off starvation mortality for fish and seals.
+#
+# PUP_SURVIVAL sets what limits the seals. "crowding" (the default) is
+# density-dependent mortality on pups: the share of pups surviving falls as
+# more are born (seal_pup_survival.R). "rmax" is mizer's Beverton-Holt limit
+# on recruits, as used before.
+#
+# For checks on how the model behaves in the long run:
+#   YEARS_AFTER_2010=300  carries on after 2010 for that many years with
+#                         temperature, plankton and fishing effort held at
+#                         their 2001-2010 averages.
+#   UNFISHED=1            no fishing in any year (the seal harvest stays).
+#   RUN_FILE              name of the file written (default
+#                         dynamic_seal_run.rds).
+#
 # Writes dynamic_seal_run.rds to the SC folder and prints the comparison with
 # the seal counts, the Bowen & Harrison diet and the survey and catch series.
 
@@ -36,6 +51,8 @@ suppressPackageStartupMessages({
 source("Ess_Fishmip_data/Useful_functions.R")
 source("dynamic_seal_trial/seal_prey_switching.R")
 source("dynamic_seal_trial/seal_diet_data.R")
+source("dynamic_seal_trial/seal_pup_survival.R")
+source("dynamic_seal_trial/starvation_mortality.R")
 quietly <- function(expression) suppressWarnings(suppressMessages(expression))
 region_area_m2 <- 146360555008
 work_folder <- Sys.getenv("SC")
@@ -43,6 +60,13 @@ multiplied_forage_species <- c("Atlantic Herring", "Sand Lance", "Capelin")
 harvest_years <- 1967:1990
 prey_without_switching <- trimws(strsplit(Sys.getenv("NO_SWITCHING_FOR", ""), ",")[[1]])
 prey_switching_on <- Sys.getenv("PREY_SWITCHING", "1") != "0"
+starvation_on <- Sys.getenv("STARVATION", "1") != "0"
+pup_survival_mode <- Sys.getenv("PUP_SURVIVAL", "crowding")
+stopifnot(pup_survival_mode %in% c("crowding", "rmax"))
+years_after_2010 <- as.integer(Sys.getenv("YEARS_AFTER_2010", "0"))
+unfished <- Sys.getenv("UNFISHED", "0") == "1"
+last_year <- 2010 + years_after_2010
+years_held_constant <- as.character(2001:2010)
 
 first_build <- readRDS(file.path(work_folder, "seal_calibrated.rds"))   # forcing arrays
 calibrated  <- readRDS(file.path(work_folder, "seal_on_bowen_diet.rds"))
@@ -62,16 +86,35 @@ effort_table <- read.csv("Ess_Fishmip_data/Effort_spin_1861_2010.csv", check.nam
 effort_by_year <- as.matrix(effort_table[, names(params@initial_effort)])
 rownames(effort_by_year) <- effort_table$year
 
+# After 2010 every year is given the 2001-2010 average of a forcing series.
+carry_on_at_average <- function(by_year) {
+  if (years_after_2010 == 0) return(by_year)
+  average <- colMeans(by_year[years_held_constant, , drop = FALSE])
+  later_years <- matrix(average, nrow = years_after_2010, ncol = ncol(by_year), byrow = TRUE,
+                        dimnames = list(2011:last_year, colnames(by_year)))
+  extended <- rbind(by_year, later_years)
+  names(dimnames(extended)) <- names(dimnames(by_year))
+  extended
+}
+effort_by_year <- carry_on_at_average(effort_by_year)
+if (unfished) effort_by_year[] <- 0
+
 seals_in_thousands <- function(abundance) sum(abundance["Grey Seal", ] * params@dw) / 1000
 
 # ---- Time-varying temperature and plankton, as in script 07 ------------------
 
 params_dynamic <- quietly(upgradeTherParams(
-  params, ocean_temp = first_build$tmat, n_pp_array = first_build$u217,
+  params, ocean_temp = carry_on_at_average(first_build$tmat),
+  n_pp_array = carry_on_at_average(first_build$u217),
   vertical_migration_array = first_build$vm, exposure_array = first_build$ex,
   aerobic_effect = TRUE, metabolism_effect = TRUE))
 stopifnot(!anyNA(scaled_temp_effect(params_dynamic, 1861)),
           isTRUE(all.equal(params_dynamic@search_vol, params@search_vol)))
+
+# Fish and seals that cannot cover their metabolism die of hunger
+# (starvation_mortality.R), unless STARVATION=0. It has no effect in the
+# calibrated state.
+if (starvation_on) params_dynamic <- add_starvation_mortality(params_dynamic)
 
 # The seal's preference shifts with prey availability, measured against the
 # calibrated state, where the shift is nil.
@@ -133,17 +176,33 @@ state_in_1961 <- spin_up_to_1961(params_dynamic)
 
 # ---- 1961-2010 with seal growth and harvest ----------------------------------
 
+# The model with the seal's reproductive efficiency and its pup limit set.
+# The pup limit is the capacity of the colony in pups born a year when
+# PUP_SURVIVAL is "crowding", and the seal's R_max when it is "rmax".
+with_seal_rates <- function(model, seal_erepro, seal_pup_limit) {
+  model@species_params$erepro[is_seal] <- seal_erepro
+  if (pup_survival_mode == "crowding") {
+    add_seal_pup_crowding(model, capacity = seal_pup_limit)
+  } else {
+    model@species_params$R_max[is_seal] <- seal_pup_limit
+    model
+  }
+}
+# Share of the pups born in a year that join the population.
+share_of_pups_recruited <- function(pups_born, seal_pup_limit) {
+  if (pup_survival_mode == "crowding") seal_pup_survival(pups_born, seal_pup_limit)
+  else seal_pup_limit / (pups_born + seal_pup_limit)
+}
+
 # One run from the 1961 state for a given seal reproductive efficiency,
-# harvest rate and R_max (the limit on pups recruited a year). Returns the
-# three stretches of simulation.
+# harvest rate and pup limit. Returns the three stretches of simulation.
+# `run_to` is where the last stretch stops; the fits stop in 2010.
 run_from_1961 <- function(seal_erepro, seal_harvest_rate, seal_pup_limit,
-                          model = params_dynamic, start = state_in_1961) {
-  growing_params <- model
-  growing_params@species_params$erepro[is_seal] <- seal_erepro
-  growing_params@species_params$R_max[is_seal]  <- seal_pup_limit
+                          model = params_dynamic, start = state_in_1961, run_to = 2010) {
+  growing_params <- with_seal_rates(model, seal_erepro, seal_pup_limit)
   stretches <- list(list(from = 1961, to = 1967, harvest = 0),
                     list(from = 1967, to = 1991, harvest = seal_harvest_rate),
-                    list(from = 1991, to = 2010, harvest = 0))
+                    list(from = 1991, to = run_to, harvest = 0))
   abundance <- start$abundance
   resource  <- start$resource
   stretch_simulations <- list()
@@ -219,12 +278,14 @@ births_per_female_in <- function(stretch_simulations) {
 seal_erepro <- demography[["erepro"]]
 seal_harvest_rate <- demography[["harvest_rate"]]
 seal_pup_limit <- demography[["R_max"]]
+rates_are_for <- "rmax"          # which PUP_SURVIVAL the three values belong to
 seal_fit_scale <- Sys.getenv("SEAL_FIT_SCALE", "natural")
 if (nzchar(Sys.getenv("SEAL_RATES_FROM"))) {
   earlier_run <- readRDS(file.path(work_folder, Sys.getenv("SEAL_RATES_FROM")))
   seal_erepro <- earlier_run$seal_erepro
   seal_harvest_rate <- earlier_run$seal_harvest_rate
   seal_pup_limit <- earlier_run$seal_pup_limit
+  if (!is.null(earlier_run$pup_survival_mode)) rates_are_for <- earlier_run$pup_survival_mode
 }
 
 # ---- Fit the seal's feeding response -----------------------------------------
@@ -236,9 +297,13 @@ if (nzchar(Sys.getenv("SEAL_RATES_FROM"))) {
 # The seal's growth, harvest and R_max are held at the values above while
 # this is done.
 #
+# By default only the cod survey is fitted and the diets are reported as a
+# check, because the two pull opposite ways (handover section 36).
+# FEEDING_FIT_TARGET=both fits the two together.
+#
 # The two mismatches are in different units, so each is divided by what it is
-# in the plain model (no switching) and the two are averaged. A value of 0.4
-# then reads "40% of the plain model's mismatch is left".
+# in the plain model (no switching); with both targets the two are averaged.
+# A value of 0.4 then reads "40% of the plain model's mismatch is left".
 #   cod:  mean squared difference of log10 biomass, model against survey.
 #   diet: mean squared difference of the square roots of the diet shares,
 #         over the calibrated prey in both periods. Square roots stop sand
@@ -271,13 +336,16 @@ fitted_exponent <- NA
 fitted_half_saturation <- NA
 if (Sys.getenv("FIT_FEEDING_RESPONSE", "0") == "1") {
   stopifnot(prey_switching_on)
+  feeding_fit_target <- Sys.getenv("FEEDING_FIT_TARGET", "cod")
+  stopifnot(feeding_fit_target %in% c("cod", "both"))
   plain_mismatch <- cod_and_diet_mismatch(with_feeding_response(params_dynamic, 1, NULL))
   combined_mismatch <- function(exponent, half_saturation) {
     parts <- tryCatch(
       cod_and_diet_mismatch(with_feeding_response(params_dynamic, exponent, half_saturation)),
       error = function(e) c(cod = NA, diet = NA))
     if (anyNA(parts) || any(!is.finite(parts))) return(c(combined = 1e6, parts))
-    c(combined = mean(parts / plain_mismatch), parts)
+    left <- parts / plain_mismatch
+    c(combined = if (feeding_fit_target == "cod") left[["cod"]] else mean(left), parts)
   }
   # A coarse grid first, to see the whole surface and to pick a start.
   grid <- expand.grid(exponent = c(1.5, 2, 3, 4), half_saturation = c(0.05, 0.1, 0.2, 0.4, 0.8))
@@ -285,7 +353,8 @@ if (Sys.getenv("FIT_FEEDING_RESPONSE", "0") == "1") {
   cat(sprintf("plain model (no switching): cod mismatch %.4f | diet mismatch %.5f
 ",
               plain_mismatch[["cod"]], plain_mismatch[["diet"]]))
-  cat("mismatch left, as a fraction of the plain model's (combined | cod | diet):\n")
+  cat(sprintf("fitting to: %s. Mismatch left, as a fraction of the plain model's (fitted | cod | diet):\n",
+              if (feeding_fit_target == "cod") "the cod survey" else "the cod survey and the diets"))
   for (row in seq_len(nrow(grid))) {
     cat(sprintf("  exponent %.1f, half-saturation %.2f: %.2f | %.2f | %.2f\n",
                 grid$exponent[row], grid$half_saturation[row], grid$combined[row],
@@ -310,6 +379,17 @@ if (Sys.getenv("FIT_FEEDING_RESPONSE", "0") == "1") {
   state_in_1961 <- spin_up_to_1961(params_dynamic)
 }
 
+# Values fitted under R_max need translating before they are used with pup
+# crowding. Reproductive efficiency then covers births only, so it is divided
+# by the survival of pups when few are born. The capacity has no counterpart
+# and starts from a guess of 80 thousand pups a year, to be fitted: the model
+# has about 77 thousand born in 2010, when the counts were levelling off.
+if (pup_survival_mode == "crowding" && rates_are_for == "rmax") {
+  seal_erepro <- seal_erepro / seal_pup_survival_when_few
+  seal_pup_limit <- 8e4
+}
+stopifnot(pup_survival_mode == "crowding" || rates_are_for == "rmax")
+
 if (Sys.getenv("FIT_SEALS_IN_FULL_MODEL", "0") == "1") {
   count_years <- as.character(1961:2010)
   mismatch_with_counts <- function(values) {
@@ -332,7 +412,9 @@ if (Sys.getenv("FIT_SEALS_IN_FULL_MODEL", "0") == "1") {
   }
   # Two starting points for the pup limit, since a limit set far too high
   # has no effect and gives the fit nothing to follow.
-  fits <- lapply(c(1, 0.1), function(pup_limit_start_factor)
+  # Under pup crowding the second start is a colony half as large again.
+  fits <- lapply(if (pup_survival_mode == "crowding") c(1, 1.5) else c(1, 0.1),
+                 function(pup_limit_start_factor)
     optim(c(log(seal_erepro), seal_harvest_rate, log(seal_pup_limit * pup_limit_start_factor)),
           mismatch_with_counts, control = list(maxit = 300, reltol = 1e-5)))
   fit <- fits[[which.min(sapply(fits, function(one_fit) one_fit$value))]]
@@ -345,10 +427,9 @@ if (Sys.getenv("FIT_SEALS_IN_FULL_MODEL", "0") == "1") {
   seal_pup_limit <- exp(fit$par[3])
 }
 simulations <- c(list(state_in_1961$simulation),
-                 run_from_1961(seal_erepro, seal_harvest_rate, seal_pup_limit))
-growing_params <- params_dynamic
-growing_params@species_params$erepro[is_seal] <- seal_erepro
-growing_params@species_params$R_max[is_seal]  <- seal_pup_limit
+                 run_from_1961(seal_erepro, seal_harvest_rate, seal_pup_limit,
+                               run_to = last_year))
+growing_params <- with_seal_rates(params_dynamic, seal_erepro, seal_pup_limit)
 
 # Join the stretches. The last year of one is the first of the next.
 join_stretches <- function(per_simulation) {
@@ -401,14 +482,17 @@ model_diet_share <- t(sapply(seal_diet_years, function(period_years) {
 saveRDS(list(biomass = biomass, catch = catch, seal_numbers = seal_numbers,
              eaten = eaten, demography = demography,
              seal_erepro = seal_erepro, seal_harvest_rate = seal_harvest_rate,
-             seal_pup_limit = seal_pup_limit, prey_switching_on = prey_switching_on,
+             seal_pup_limit = seal_pup_limit, pup_survival_mode = pup_survival_mode,
+             starvation_on = starvation_on,
+             unfished = unfished, years_after_2010 = years_after_2010,
+             prey_switching_on = prey_switching_on,
              prey_without_switching = prey_without_switching,
              switching_exponent = if (is.na(fitted_exponent))
                as.numeric(Sys.getenv("SWITCHING_EXPONENT", smout_switching_exponent)) else fitted_exponent,
              prey_half_saturation = if (is.na(fitted_half_saturation))
                as.numeric(Sys.getenv("PREY_HALF_SATURATION", NA)) else fitted_half_saturation,
              model_diet_share = model_diet_share, measured_diet_share = seal_diet_share),
-        file.path(work_folder, "dynamic_seal_run.rds"))
+        file.path(work_folder, Sys.getenv("RUN_FILE", "dynamic_seal_run.rds")))
 
 # ---- Report ------------------------------------------------------------------
 
@@ -429,11 +513,11 @@ for (year in c(1961, 1970, 1980, 1990, 1995, 2000, 2005, 2010)) {
 }
 
 cat("\nyear | mature females (thousand) | pups born (thousand) | pups per mature female | pups recruited (thousand) | share of pups recruited\n")
-for (year in c(1961, 1970, 1980, 1990, 1995, 2000, 2005, 2010)) {
+for (year in c(1961, 1970, 1980, 1990, 1995, 2000, 2005, 2010,
+               if (years_after_2010 > 0) c(2010 + round(years_after_2010 / 3), last_year))) {
   state <- state_in(year)
   pups <- seal_births_in(growing_params, state$n, state$n_pp, year)
-  # mizer's Beverton-Holt limit: recruits level off at R_max as births rise
-  recruits <- pups[["births"]] * seal_pup_limit / (pups[["births"]] + seal_pup_limit)
+  recruits <- pups[["births"]] * share_of_pups_recruited(pups[["births"]], seal_pup_limit)
   cat(sprintf("%d | %6.1f | %6.1f | %.2f | %6.1f | %.2f\n", year,
               pups[["mature_females"]] / 1000, pups[["births"]] / 1000,
               pups[["births"]] / pups[["mature_females"]], recruits / 1000,
