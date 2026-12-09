@@ -188,13 +188,6 @@ spin_up_to_1961 <- function(setup, model, fished, pre_run_passes) {
        resource = simulation@n_pp[dim(simulation@n_pp)[1], ])
 }
 
-# The 1961 state with each named species' abundance multiplied by its
-# starting multiplier (step 05), the same at every size.
-with_start_multipliers <- function(start, multipliers) {
-  start$abundance[names(multipliers), ] <- start$abundance[names(multipliers), ] * multipliers
-  start
-}
-
 # ---- Run from 1961 -------------------------------------------------------------
 
 # Runs a model from the 1961 state to `run_to`, one year at a time. At the
@@ -289,19 +282,16 @@ seal_food_over_need_in <- function(setup, model, abundance, resource, year) {
 # Runs the model from 1861 to `run_to` and returns its results by year.
 #   fished            TRUE: the effort forcing. FALSE: no fishing.
 #   seals             "counts" or "held at 1961".
-#   seal_preference_factors, start_multipliers   the fitted values from step
-#                     04 (NULL leaves them out). The starting multipliers
-#                     describe the fished stock in 1961, so they are for
-#                     fished runs.
+#   seal_preference_factors   the fitted values from step 05 (NULL leaves
+#                     them out).
 run_model <- function(setup, fished, seals, pre_run_passes,
-                      seal_preference_factors = NULL, start_multipliers = NULL,
+                      seal_preference_factors = NULL,
                       run_to = setup$last_year) {
   model <- setup$model
   if (!is.null(seal_preference_factors)) {
     model <- with_seal_preference_factors(model, seal_preference_factors)
   }
   start <- spin_up_to_1961(setup, model, fished, pre_run_passes)
-  if (!is.null(start_multipliers)) start <- with_start_multipliers(start, start_multipliers)
   year_simulations <- run_from_1961(setup, model, start, fished, seals, run_to)
 
   # 1861-1960 from the spin-up, then the start of each year, then the end of

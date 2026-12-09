@@ -14,14 +14,14 @@
 # (Ortega-Cisneros et al. 2025: obsclim with histsoc and nat). The first two rows of the table are the
 # protocol's runs with and without fishing; the seal column is extra.
 #
-# The historical run is the one compared with the surveys and landings
-# (step 07). It uses both sets of fitted values from step 05. The starting
-# multipliers describe the fished stock in 1961, so the unfished runs do not
-# use them; instead they go through 1861-1961 up to five times first, so that
-# they start from the state that no fishing gives.
+# The historical run is the one compared with observations (step 07). All
+# four use the seal preferences fitted in step 05. Before each run the years
+# 1861-1961 are gone through first (once with fishing, up to five times
+# without), so that the run starts from the state its own fishing gives.
 #
 # Reads   FishMIP3a_ESS_mizer/output/calibrated_model.rds (step 04)
-#         FishMIP3a_ESS_mizer/fitted_values/*.csv (step 05; kept in the repository)
+#         FishMIP3a_ESS_mizer/fitted_values/seal_preference_factors.csv (step 05;
+#           kept in the repository)
 # Writes  FishMIP3a_ESS_mizer/output/four_runs.rds: the four simulations. For
 #         each: biomass and catch by species and year (1861-2010), and from
 #         1961 seal numbers, fish eaten by seals, and abundance and fishing
@@ -47,7 +47,6 @@ read_fitted_values <- function(file) {
   table <- read.csv(need_file(file.path("FishMIP3a_ESS_mizer/fitted_values", file), "step 05"))
   setNames(table[[2]], table[[1]])
 }
-start_multipliers <- read_fitted_values("start_multipliers.csv")
 seal_preference_factors <- read_fitted_values("seal_preference_factors.csv")
 
 runs_wanted <- list(
@@ -59,8 +58,7 @@ runs_wanted <- list(
 four_runs <- mclapply(runs_wanted, function(wanted) {
   run_model(setup, fished = wanted$fished, seals = wanted$seals,
             pre_run_passes = if (wanted$fished) 1 else 5,
-            seal_preference_factors = seal_preference_factors,
-            start_multipliers = if (wanted$fished) start_multipliers else NULL)
+            seal_preference_factors = seal_preference_factors)
 }, mc.cores = min(4, detectCores()))
 failed <- sapply(four_runs, inherits, "try-error")
 if (any(failed)) stop("these runs failed: ", paste(names(four_runs)[failed], collapse = "; "))

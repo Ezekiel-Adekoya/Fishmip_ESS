@@ -13,13 +13,16 @@
 #   3. Redfish and longhorn sculpin are put back to their survey means.
 #   4. Pollock, silver hake and witch flounder are raised until their observed
 #      catch needs only a believable fishing mortality.
-#   5. Witch flounder eats the resource only.
-#   6. Haddock eats less sand lance.
-#   7. Reproduction levels are set for sand lance, herring, pollock and
+#   5. Spiny dogfish's catch is calibrated to its typical (median) landings,
+#      not to 1978-1981, which holds two exceptional years.
+#   6. Witch flounder eats the resource only.
+#   7. Haddock eats less sand lance.
+#   8. Reproduction levels are set for sand lance, herring, pollock and
 #      silver hake, so those stocks can respond when predators and fishing
 #      change. This does not move the calibrated state.
 #
 # Reads   FishMIP3a_ESS_mizer/output/thermizer_fish_community.rds (step 01)
+#         FishMIP3a_ESS_mizer/inputs/landings.rds (for dogfish)
 # Writes  FishMIP3a_ESS_mizer/output/fish_community.rds
 # Prints  the calibration at each step and a check that the finished model
 #         stays where it is when left alone for 100 years
@@ -178,7 +181,40 @@ for (pass in 1:8) {
   params <- recalibrate(params)
 }
 
-# ---- 5. Feed witch flounder on the resource only -------------------------------
+# ---- 5. Calibrate dogfish catch to its typical landings ------------------------
+
+# Dogfish is mostly bycatch. Its landings were 0.02 and 0.09 kt in 1978 and
+# 1979, then 0.73 and 0.94 kt in 1980 and 1981; over 1970-2004 the mean is
+# 0.14 kt and the median 0.03 kt. Calibrated to 1978-1981, its fishing
+# mortality is 0.19 a year. The effort forcing has fixed-gear effort a
+# quarter higher before 1961, and dogfish, slow to mature, was then fished
+# down to almost nothing before the run proper began. Its catch is therefore
+# calibrated to the median landings of the years in settings.R: what the
+# fishery takes in a typical year. (The mean, 0.14 kt, is lifted by a few
+# exceptional years; calibrated to it, dogfish was still fished down to a
+# tenth of its target before 1961.)
+landings <- readRDS("FishMIP3a_ESS_mizer/inputs/landings.rds")
+dogfish_catch <- median(landings[["Spiny Dogfish"]][landings$Year %in% dogfish_landings_years],
+                        na.rm = TRUE)
+mortality_before <- fishing_mortality_on(params, "Spiny Dogfish")
+params@species_params["Spiny Dogfish", "yield_observed"] <- dogfish_catch
+given <- params@given_species_params
+if ("yield_observed" %in% names(given)) {
+  given$yield_observed[given$species == "Spiny Dogfish"] <- dogfish_catch
+  params@given_species_params <- given
+}
+for (pass in 1:8) {
+  params <- solve_steady(match_catch(params, "Spiny Dogfish"))
+  params <- recalibrate(params)
+}
+cat(sprintf("dogfish: catch %.3f kt (median landings %d-%d) | fishing mortality %.2f -> %.2f a year\n",
+            modelled_catch(params, "Spiny Dogfish") / 1e9, min(dogfish_landings_years),
+            max(dogfish_landings_years), mortality_before,
+            fishing_mortality_on(params, "Spiny Dogfish")))
+# Held at this catch through the recalibrations that follow.
+species_with_catch_held <- c(species_with_catch_held, "Spiny Dogfish")
+
+# ---- 6. Feed witch flounder on the resource only -------------------------------
 
 fish_share_before <- 1 - diet_share(params, "Witch Flounder", "Resource")
 preference <- params@interaction
@@ -188,7 +224,7 @@ params <- recalibrate_with_catches_held(params)
 cat(sprintf("witch flounder: fish were %.0f%% of its food, now %.0f%%\n", 100 * fish_share_before,
             100 * (1 - diet_share(params, "Witch Flounder", "Resource"))))
 
-# ---- 6. Cut sand lance in haddock's diet ---------------------------------------
+# ---- 7. Cut sand lance in haddock's diet ---------------------------------------
 
 # Haddock's preference for sand lance is lowered until sand lance is the
 # wanted share of its food (within 5%).
@@ -206,7 +242,7 @@ for (round in 1:5) {
   params <- recalibrate_with_catches_held(params)
 }
 
-# ---- 7. Set reproduction levels ------------------------------------------------
+# ---- 8. Set reproduction levels ------------------------------------------------
 
 biomass_before <- getBiomass(params)
 params <- setBevertonHolt(params, reproduction_level = reproduction_level_wanted)
@@ -226,7 +262,8 @@ cat(sprintf("biomass within a factor of 2 of target: %d of 19 | catch within a f
             sum(biomass_ratio > 0.5 & biomass_ratio < 2),
             sum(catch_ratio > 0.5 & catch_ratio < 2), length(catch_ratio),
             sum(species_params$erepro > 1)))
-for (species in c(names(fishing_mortality_wanted), "Atlantic Halibut", "Redfish Unseparated")) {
+for (species in c(names(fishing_mortality_wanted), "Atlantic Halibut", "Redfish Unseparated",
+                  "Spiny Dogfish")) {
   cat(sprintf("%s: %.0f kt | catch %.1f kt (observed %.1f) | fishing mortality %.2f a year | reproduction level %.2f\n",
               species, getBiomass(params)[species] / 1e9, catch_modelled[species] / 1e9,
               species_params[species, "yield_observed"] / 1e9,

@@ -63,7 +63,7 @@ Rscript FishMIP3a_ESS_mizer/07_score_and_plot.R
 Rscript FishMIP3a_ESS_mizer/08_write_fishmip_outputs.R
 ```
 
-About 26 minutes on 12 cores; about 9 without step 05.
+About 20 minutes on 12 cores; about 10 without step 05.
 
 Needs R 4.5 with mizer 3.4, therMizer 1.1, dplyr, tidyr, ggplot2 and
 optimParallel (versions in `renv.lock` in this folder); steps 00a and 00b
@@ -91,10 +91,10 @@ GFDL-MOM6-COBALT2 output and WOA climatology in `Gfdl_temp forcing/` and
 | 00b | `00b_build_plankton_resource.R` | Build the plankton resource: GFDL plankton to wet weight, then a size spectrum for each year. |
 | 00c | `00c_set_depth_use.R` | Set where each species lives in the water column. |
 | 01 | `01_set_thermizer_fish_community.R` | Read the pre-therMizer model. Add thermal ranges. Set up therMizer with GFDL temperature and plankton. Set adult natural mortality. Recalibrate the fish to the GFDL resource. |
-| 02 | `02_adjust_fish_community.R` | Reset seven calibration targets. Raise sand lance and herring. Set sand lance maturity to age 2. Lower fishing mortality on pollock, silver hake and witch flounder. Fix two diets. |
+| 02 | `02_adjust_fish_community.R` | Reset seven calibration targets. Raise sand lance and herring. Set sand lance maturity to age 2. Lower fishing mortality on pollock, silver hake and witch flounder. Calibrate dogfish catch to its typical landings. Fix two diets. |
 | 03 | `03_add_seal_feeding.R` | Remove the seal gear. Add the grey seal as the 20th species in the model (19 fish plus the seal). It eats all 19 fish and the resource; nothing eats or catches it. Its numbers are forced by observed counts (step 06), not modelled. Extend the size range from 110 kg to 337 kg to hold it. Widen the therMizer inputs; the seal gets almost no temperature response (its search rate moves within 2%). |
 | 04 | `04_calibrate_seal_diet.R` | Calibrate what the seal eats and how much: prey size, measured metabolism, diet shares, 28% of food from invertebrates. Cut the largest seal to 200 kg. |
-| 05 | `05_fit_to_observations.R` | Fit 16 starting multipliers and the seal's preference for three fish to survey biomass and landings, 1970-2004. |
+| 05 | `05_fit_to_observations.R` | Fit the seal's preference for three fish to survey biomass and landings, 1970-2004. Nothing else is fitted to the time series. |
 | 06 | `06_run_model.R` | Run the four simulations, 1861-2010. Seal numbers are forced by observed counts each year from 1961 (`R/run_model.R`). |
 | 07 | `07_score_and_plot.R` | Score against observations (2005-2010 held out). Compare the seal diet with scats. Plot. |
 | 08 | `08_write_fishmip_outputs.R` | Write the 21 FishMIP output variables for the two protocol simulations (with and without fishing), and plot each against observations. |
@@ -160,8 +160,12 @@ Nothing is fitted. Two cautions:
 - **Temperature.** therMizer scales each species' feeding and metabolism
   with the temperature of the layers it lives in.
 - **Functional response.** mizer's Type II response to total food.
-- **Starting state.** Each species' abundance in 1961 is multiplied by a
-  fitted starting multiplier (step 05).
+- **Dogfish catch.** Spiny dogfish is mostly bycatch. Its catch is
+  calibrated to its median landings for 1970-2004 (0.03 kt), not to
+  1978-1981, which holds two exceptional years (0.73 and 0.94 kt). Calibrated
+  to those, it was fished down to almost nothing before 1961.
+- **Starting state.** The model runs 1861-1960 as a lead-in, and 1961 starts
+  from wherever that leaves each stock. No starting state is fitted.
 - **Starvation.** A fish that cannot cover its metabolism dies at a rate set
   by its energy deficit.
 
@@ -310,8 +314,8 @@ log10 between model and observations. Lower is better.
 
 | | Biomass | Catch |
 |---|---|---|
-| 1970-2004 (fitted) | 0.298 | 0.350 |
-| 2005-2010 (held out) | 0.437 | 0.464 |
+| 1970-2004 (fitted) | 0.283 | 0.387 |
+| 2005-2010 (held out) | 0.427 | 0.438 |
 
 **Biomass against the survey**, historical run. Black points: survey.
 
@@ -327,7 +331,8 @@ region.
 ![figures/biomass_four_runs_1961_2010.png](figures/biomass_four_runs_1961_2010.png)
 
 - No species is lost by 2010 in any of the four simulations.
-- Cod is 98 kt in 2010 (survey 91 kt).
+- Cod averages 134 kt over 2005-2010 (survey 129 kt) and is 99 kt in 2010
+  (survey 119 kt).
 - With seals held at their 1961 number, fished cod recovers to about
   1,900 kt by 2010.
 - Seals get 1.14 times the food their metabolism needs in 2010.
@@ -350,8 +355,7 @@ Where the outputs differ from the protocol (for the model template):
   are forced by observed counts, so they are an input, not a result.
 - **Years before 1961.** The model starts in 1861, not 1841. It repeats the
   first ten years of the observed climate (1961-1970), not the control
-  climate, and uses the effort forcing from 1861. In the simulation with
-  fishing, biomass steps at 1961, where the fitted starting state is applied.
+  climate, and uses the effort forcing from 1861.
 - **Industrial catch (tic)** is a copy of total catch. The model has one
   fishery and no artisanal sector.
 - **Effort.** The regional effort forcing is used, by gear. From 1993 four
@@ -417,7 +421,13 @@ Most important first.
   It is not measured.
 - **Several stocks do not decline after 1990 as observed:** haddock,
   monkfish, the hakes and the skates. This is most of the error in the
-  held-out years (biomass score 0.437).
+  held-out years (biomass score 0.427). The skates and monkfish are flat or
+  rising in the model while the survey falls to a tenth or less.
+- **No fitted starting state.** An earlier version multiplied each species'
+  abundance in 1961 by a fitted factor. It was dropped: the factors wore off
+  within a decade or two, and for the skates and monkfish that wearing-off
+  was the only decline the model showed. Without them the fit to 2005-2010
+  is slightly better.
 - **Cod is low with seals at their present number:** 29 kt by 2100 in the
   coexistence check.
 - **Yellowtail flounder and longhorn sculpin end below their surveys:**
@@ -427,7 +437,7 @@ Most important first.
 - **The preference fit depends on its start.** Started from no change it
   stalls, so it starts from values found in two wider preliminary fits
   (`settings.R`).
-- **Halibut catch is 1.5 to 2 times the landings.**
+- **Halibut catch is 1.2 to 1.8 times the landings.**
 - **Prey are too small for cod and plaice.** Cod eaten average 65 g, against
   201 g in scats.
 - **Seal ration.** Each seal eats 2.04 t of fish a year in 1978-1981 and
@@ -436,7 +446,7 @@ Most important first.
   - 2 t a year, the most a seal eats, fixed in the cod models of Neuenhoff
     et al. (2019) and Rossi et al. (2024), after Benoit et al. (2011).
   - 346 kt eaten by seals in 4VsW in 2010 (O'Boyle & Sinclair 2012); the
-    model's seals eat 300 kt of fish in the region that year.
+    model's seals eat 301 kt of fish in the region that year.
 
   So the fish ration is consistent with these. Two cautions. The model's
   seals also eat invertebrates (28% of their food in 1978-1981), so their

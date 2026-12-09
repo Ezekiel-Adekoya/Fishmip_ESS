@@ -107,6 +107,14 @@ sand_lance_maturity_g <- 10
 #   Witch flounder: the pipeline model needed 0.97 a year.
 fishing_mortality_wanted <- c("Pollock" = 0.5, "Silver Hake" = 0.6, "Witch Flounder" = 0.3)
 
+# Years of landings whose median spiny dogfish's catch is calibrated to.
+# Every other species is calibrated to the calibration years, but for dogfish
+# those hold two exceptional years of landings (0.73 and 0.94 kt in 1980 and
+# 1981, against a 1970-2004 median of 0.03 kt and mean of 0.14 kt). Dogfish
+# is mostly bycatch, so the median is what the fishery takes in a typical
+# year.
+dogfish_landings_years <- 1970:2004
+
 # Reproduction level: recruitment in the calibrated state as a fraction of
 # the most the stock can ever produce. Near 1, recruitment is pinned at its
 # ceiling: the stock is stable but cannot grow. Lower, it can grow when its
@@ -195,10 +203,6 @@ years_after_closure <- 1994:2010
 # trawl.
 species_without_survey_series <- c("Atlantic Herring", "Sand Lance", "Capelin")
 
-# Species whose stock was set above the survey in step 02, so their survey
-# level is not used when the starting multipliers are fitted (their catch is).
-species_set_above_survey <- c("Pollock", "Silver Hake")
-
 # Fish whose seal preference is fitted in step 05, and where that search
 # starts (a factor on the preference from step 04). Started from no change
 # the search stalls for pollock and witch flounder, because a small change in
@@ -209,11 +213,11 @@ seal_preference_search_start <- c("Pollock" = 94.512022383062373,
                                   "Witch Flounder" = 16.049857993975120,
                                   "Longhorn Sculpin" = 0.292582158107559)
 
-# Weights of the penalties that hold fitted values at "no change" unless the
-# fit gains from moving them: weight x mean(log10(value)^2).
-start_multiplier_penalty <- 0.1       # as in script 10 of the main pipeline
-seal_preference_penalty  <- 0.006     # 0.02 over ten species, kept the same
-                                      # for each species now that three are fitted
+# Weight of the penalty that holds the fitted seal preferences at "no
+# change" unless the fit gains from moving them:
+# weight x mean(log10(factor)^2). 0.02 over ten species in the preliminary
+# fits, kept the same for each species now that three are fitted.
+seal_preference_penalty <- 0.006
 
 # A species counts as lost when it falls below this fraction of its biomass
 # in 1961 in the same run.

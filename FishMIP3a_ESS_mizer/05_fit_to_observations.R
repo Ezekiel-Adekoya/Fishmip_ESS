@@ -1,43 +1,39 @@
 # Step 05. Fit to observations
 #
 # The model from step 04 is calibrated to one period, 1978-1981. This step
-# fits two small sets of values to the survey biomass and landings of
-# 1970-2004, with 2005-2010 held back as a test.
+# fits the seal's preference for pollock, witch flounder and longhorn sculpin
+# to the survey biomass and landings of 1970-2004, with 2005-2010 held back
+# as a test. Three values are fitted, each a factor on the preference from
+# step 04.
 #
-#   A. Starting multipliers (16 values, one for each fish with a survey
-#      series). The fishing effort before 1961 is not the effort of
-#      1978-1981, so by 1961 the slow species (dogfish, skates, monkfish)
-#      have moved away from the state they were calibrated at. Each species'
-#      abundance in 1961 is multiplied by its multiplier, the same at every
-#      size. This is what script 10 of the main pipeline does.
+# Why these three: the scats that set the seal's preferences were all
+# collected on Sable Island; seals feeding elsewhere on the shelf eat more
+# pollock and other gadoids (Bowen et al. 1993). These are the fish for which
+# the observations support a change.
 #
-#   B. The seal's preference for pollock, witch flounder and longhorn sculpin
-#      (3 values, each a factor on the preference from step 04). The scats
-#      that set the seal's preferences were all collected on Sable Island;
-#      seals feeding elsewhere on the shelf eat more pollock and other
-#      gadoids (Bowen et al. 1993). These three are the fish for which the
-#      surveys support a change. Here biomass is compared as change from each
-#      series' own 1978-1981 mean, so a stock set above its survey in step 02
-#      is judged on its trend; catch is compared as it is.
+# The mismatch is the mean, over species, of the mean squared difference in
+# log10 between model and observations, for biomass and for catch. Biomass is
+# compared as change from each series' own 1978-1981 mean, so a stock set
+# above its survey in step 02 is judged on its trend; catch is compared as it
+# is. A penalty holds each factor at "no change" unless the fit gains from
+# moving it.
 #
-# In both fits the mismatch is the mean, over species, of the mean squared
-# difference in log10 between model and data, for biomass and for catch. A
-# penalty holds each value at "no change" unless the fit gains from moving
-# it. B is fitted with A's multipliers in place.
+# Nothing else is fitted to the time series. In particular the state the
+# model reaches in 1961 is left as the lead-in gives it. (Multiplying each
+# species' abundance in 1961 by a fitted factor was tried and dropped: the
+# factors wore off within a decade or two, and for the skates and monkfish
+# that wearing-off was the only decline the model showed.)
 #
-# The fitted values are saved as small tables in FishMIP3a_ESS_mizer/fitted_values/,
-# which are kept in the repository, so step 06 can be run without repeating
-# this step.
+# The fitted values are saved as a small table in fitted_values/, which is
+# kept in the repository, so step 06 can be run without repeating this step.
 #
 # Reads   FishMIP3a_ESS_mizer/output/calibrated_model.rds (step 04)
-#         FishMIP3a_ESS_mizer/inputs/survey_biomass.rds (survey biomass by year)
-#         FishMIP3a_ESS_mizer/inputs/landings.rds (landings by year)
-# Writes  FishMIP3a_ESS_mizer/fitted_values/start_multipliers.csv
-#         FishMIP3a_ESS_mizer/fitted_values/seal_preference_factors.csv
-# Prints  the mismatch before and after each fit, in the fitted and the
+#         FishMIP3a_ESS_mizer/inputs/survey_biomass.rds, landings.rds
+# Writes  FishMIP3a_ESS_mizer/fitted_values/seal_preference_factors.csv
+# Prints  the mismatch before and after the fit, in the fitted and the
 #         held-out years
 #
-# Run from the top folder of the repository (about 15 minutes on 12 cores):
+# Run from the top folder of the repository (about 8 minutes on 12 cores):
 #   Rscript FishMIP3a_ESS_mizer/05_fit_to_observations.R
 
 suppressPackageStartupMessages({
@@ -92,9 +88,9 @@ start_cluster <- function(number_of_values) {
   cluster
 }
 
-# The state in 1961 that both fits start from: fished, seals following the
-# counts, the seal's preferences as in step 04. The spin-up is not repeated
-# for each set of preference factors tried in fit B.
+# The state in 1961 that the fit starts from: fished, seals following observed
+# counts, the seal's preferences as in step 04. The lead-in is not repeated
+# for each set of preference factors tried.
 state_in_1961 <- spin_up_to_1961(setup, setup$model, fished = TRUE, pre_run_passes = 1)
 
 # Biomass and catch by year for a model and a 1961 state, fished with seals
@@ -106,50 +102,11 @@ run_for_fit <- function(model, start, run_to, include_last_year) {
        catch = values_by_year(year_simulations, catch_in, include_last_year))
 }
 
-# ---- A. Fit the starting multipliers -------------------------------------------
-
-# Pollock and silver hake were set above their surveys in step 02, so their
-# survey level is left out here; their catch is used.
-survey_for_multipliers <- in_years(survey, fitted_years) |>
-  filter(!Species %in% species_set_above_survey)
-landings_for_multipliers <- in_years(landings, fitted_years)
-
-# Mismatch with the series when the run starts from a set of multipliers
-# (given as log10, so 1 means ten times).
-multiplier_mismatch <- function(log10_multipliers) {
-  start <- with_start_multipliers(state_in_1961, setNames(10^log10_multipliers, fitted_species))
-  run <- tryCatch(run_for_fit(setup$model, start, run_to = max(fitted_years) + 1,
-                              include_last_year = FALSE),
-                  error = function(e) NULL)
-  if (is.null(run)) return(1e6)         # a failed run counts as a very bad fit
-  mean(c(error_by_species(run$biomass, survey_for_multipliers),
-         error_by_species(run$catch, landings_for_multipliers)))
-}
-multiplier_objective <- function(log10_multipliers) {
-  multiplier_mismatch(log10_multipliers) + start_multiplier_penalty * mean(log10_multipliers^2)
-}
-
-no_multipliers <- rep(0, length(fitted_species))
-cluster <- start_cluster(length(fitted_species))
-multiplier_fit <- optimParallel(par = no_multipliers, fn = multiplier_objective,
-                                lower = -3, upper = 3, control = list(maxit = 40, factr = 1e8))
-stopCluster(cluster)
-start_multipliers <- setNames(10^multiplier_fit$par, fitted_species)
-cat(sprintf("A. starting multipliers fitted to %d-%d: mismatch %.4f -> %.4f (with penalty %.4f) after %d evaluations\n",
-            min(fitted_years), max(fitted_years), multiplier_mismatch(no_multipliers),
-            multiplier_mismatch(multiplier_fit$par), multiplier_fit$value,
-            multiplier_fit$counts[["function"]]))
-print(round(start_multipliers, 2))
-write.csv(data.frame(species = names(start_multipliers), multiplier = unname(start_multipliers)),
-          "FishMIP3a_ESS_mizer/fitted_values/start_multipliers.csv", row.names = FALSE)
-
-# ---- B. Fit the seal's preference for three fish -------------------------------
-
-start_for_preference_fit <- with_start_multipliers(state_in_1961, start_multipliers)
+# ---- Fit the seal's preference for three fish -------------------------------------
 
 # Biomass and catch by year, 1961-2010, for a set of preference factors.
 run_with_factors <- function(factors) {
-  run_for_fit(with_seal_preference_factors(setup$model, factors), start_for_preference_fit,
+  run_for_fit(with_seal_preference_factors(setup$model, factors), state_in_1961,
               run_to = 2010, include_last_year = TRUE)
 }
 # Biomass trend and catch errors averaged over species and the two kinds of data.
@@ -178,7 +135,7 @@ seal_preference_factors <- factors_from(preference_fit$par)
 
 run_before <- run_with_factors(factors_from(rep(0, length(search_start))))
 run_after <- run_with_factors(seal_preference_factors)
-cat(sprintf("\nB. seal preferences fitted to %d-%d: mismatch %.4f -> %.4f (with penalty %.4f) after %d evaluations | held-out years %.4f -> %.4f\n",
+cat(sprintf("seal preferences fitted to %d-%d: mismatch %.4f -> %.4f (with penalty %.4f) after %d evaluations | held-out years %.4f -> %.4f\n",
             min(fitted_years), max(fitted_years), preference_mismatch(run_before),
             preference_mismatch(run_after), preference_fit$value,
             preference_fit$counts[["function"]],

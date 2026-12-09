@@ -12,7 +12,7 @@
 # Passes if no species falls below 1% of its 1961 biomass in any run.
 #
 # Reads   FishMIP3a_ESS_mizer/output/calibrated_model.rds (step 04)
-#         FishMIP3a_ESS_mizer/fitted_values/*.csv (step 05)
+#         FishMIP3a_ESS_mizer/fitted_values/seal_preference_factors.csv (step 05)
 # Writes  FishMIP3a_ESS_mizer/tests/coexistence_to_2100.png
 # Prints  for each run: cod, any species lost, and how settled the run is
 #
@@ -41,7 +41,6 @@ read_fitted_values <- function(file) {
   table <- read.csv(need_file(file.path("FishMIP3a_ESS_mizer/fitted_values", file), "step 05"))
   setNames(table[[2]], table[[1]])
 }
-start_multipliers <- read_fitted_values("start_multipliers.csv")
 seal_preference_factors <- read_fitted_values("seal_preference_factors.csv")
 
 # ---- Run the four simulations to 2100 ------------------------------------------------
@@ -54,8 +53,7 @@ runs_wanted <- list(
 four_runs <- mclapply(runs_wanted, function(wanted) {
   run_model(setup, fished = wanted$fished, seals = wanted$seals,
             pre_run_passes = if (wanted$fished) 1 else 5,
-            seal_preference_factors = seal_preference_factors,
-            start_multipliers = if (wanted$fished) start_multipliers else NULL)
+            seal_preference_factors = seal_preference_factors)
 }, mc.cores = min(4, detectCores()))
 failed <- sapply(four_runs, inherits, "try-error")
 if (any(failed)) stop("these runs failed: ", paste(names(four_runs)[failed], collapse = "; "))
