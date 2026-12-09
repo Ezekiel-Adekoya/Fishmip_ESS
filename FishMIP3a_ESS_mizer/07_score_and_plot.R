@@ -16,7 +16,7 @@
 #             and biomass of every species in the four runs.
 #
 # Reads   FishMIP3a_ESS_mizer/output/four_runs.rds (step 06)
-#         FishMIP3a_ESS_mizer/inputs/survey_biomass.rds, new_NAFO_4VW_Catches.RDS
+#         FishMIP3a_ESS_mizer/inputs/survey_biomass.rds, landings.rds
 # Writes  FishMIP3a_ESS_mizer/output/scores.csv, biomass_bias_by_species.csv
 #         FishMIP3a_ESS_mizer/figures/biomass_four_runs_1950_2010.png
 #         FishMIP3a_ESS_mizer/figures/biomass_historical_run.png

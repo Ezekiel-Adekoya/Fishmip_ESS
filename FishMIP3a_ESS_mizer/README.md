@@ -1,6 +1,6 @@
 # FishMIP 3a Eastern Scotian Shelf mizer model
 
-A mizer/therMizer model of the eastern Scotian Shelf (NAFO 4VW) for FishMIP
+A mizer/therMizer model of the eastern Scotian Shelf (NAFO 4VsW) for FishMIP
 3a: 19 fish species and grey seals, run from 1861 to 2010.
 
 - **Fish.** 19 species, calibrated to survey biomass and landings for

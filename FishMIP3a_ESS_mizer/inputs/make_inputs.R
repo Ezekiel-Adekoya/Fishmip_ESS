@@ -19,7 +19,8 @@
 #       make_biomass_ts.R. Sand lance, herring and capelin carry fixed
 #       multipliers there and are not used as observations here.
 #   landings.rds
-#       new_NAFO_4VW_Catches.RDS: landings by species and year.
+#       new_NAFO_4VW_Catches.RDS: landings by species and year, for NAFO
+#       divisions 4Vs and 4W (4VsW, despite the file's name).
 #
 # Copied out of two files from other projects, not in this repository:
 #

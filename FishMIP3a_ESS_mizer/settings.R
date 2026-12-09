@@ -9,7 +9,9 @@
 
 # ---- Region and periods -------------------------------------------------------
 
-# Area of the model region (eastern Scotian Shelf, NAFO 4VW), square metres.
+# Area of the model region (eastern Scotian Shelf, NAFO 4VsW), square metres.
+# The survey strata (443-466), the landings and the effort forcing are all for
+# divisions 4Vs and 4W.
 region_area_m2 <- 146360555008
 
 # The years the model is calibrated to: survey biomass and landings are
@@ -68,7 +70,7 @@ reproduction_level_for_unlimited_species <- 0.25
 #   Sand lance: the stock has to be large enough to feed the seals of 2010
 #   (about 170 thousand feeding in the region, most of whose fish is sand
 #   lance). At 1,600 and 3,000 kt the stock was eaten down; 6,000 kt holds.
-#   Herring: about the level of the Paper 1 model. Reported 4VW catches
+#   Herring: about the level of the Paper 1 model. Reported 4VsW catches
 #   (230 kt in 1970) are many times the pipeline model's target of 6 kt.
 #
 # These are fixed numbers. They are NOT worked out as trawl survey biomass
