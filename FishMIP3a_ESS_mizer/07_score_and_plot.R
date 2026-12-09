@@ -18,7 +18,7 @@
 # Reads   FishMIP3a_ESS_mizer/output/four_runs.rds (step 06)
 #         FishMIP3a_ESS_mizer/inputs/survey_biomass.rds, landings.rds
 # Writes  FishMIP3a_ESS_mizer/output/scores.csv, biomass_bias_by_species.csv
-#         FishMIP3a_ESS_mizer/figures/biomass_four_runs_1950_2010.png
+#         FishMIP3a_ESS_mizer/figures/biomass_four_runs_1961_2010.png
 #         FishMIP3a_ESS_mizer/figures/biomass_historical_run.png
 #         FishMIP3a_ESS_mizer/figures/catch_historical_run.png
 #
@@ -112,10 +112,10 @@ survey_kt <- survey |> transmute(year, species, kt = observed / 1e9) |>
   filter(year <= 2010, !species %in% species_without_survey_series)
 
 draw_biomass <- function(to_year, file, title) {
-  figure <- ggplot(filter(biomass_long, year >= 1950, year <= to_year, !is.na(kt)),
+  figure <- ggplot(filter(biomass_long, year >= 1961, year <= to_year, !is.na(kt)),
                    aes(year, kt, colour = run)) +
     geom_line(linewidth = 0.5) +
-    geom_point(data = filter(survey_kt, year >= 1950), aes(year, kt),
+    geom_point(data = filter(survey_kt, year >= 1961), aes(year, kt),
                inherit.aes = FALSE, size = 0.5, colour = "black") +
     facet_wrap(~species, scales = "free_y", ncol = 5) +
     scale_colour_manual(values = run_colours, name = NULL) +
@@ -125,7 +125,7 @@ draw_biomass <- function(to_year, file, title) {
     theme_bw(base_size = 10) + theme(legend.position = "bottom")
   ggsave(file.path("FishMIP3a_ESS_mizer/figures", file), figure, width = 13, height = 9, dpi = 130)
 }
-draw_biomass(2010, "biomass_four_runs_1950_2010.png", "Biomass, 1950-2010")
+draw_biomass(2010, "biomass_four_runs_1961_2010.png", "Biomass in the four simulations, 1961-2010")
 # Biomass in the historical run against the survey.
 biomass_figure <- ggplot(filter(biomass_long, run == names(four_runs)[1], year >= 1961,
                                 year <= 2010, species != "Grey Seal"), aes(year, kt)) +

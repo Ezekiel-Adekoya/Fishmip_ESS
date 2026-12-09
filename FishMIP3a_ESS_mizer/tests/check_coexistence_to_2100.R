@@ -89,7 +89,7 @@ biomass_long <- bind_rows(lapply(names(four_runs), function(run_name) {
   pivot_longer(table, -year, names_to = "species", values_to = "kt") |>
     mutate(run = factor(run_name, levels = names(four_runs)))
 }))
-figure <- ggplot(filter(biomass_long, year >= 1950, !is.na(kt)), aes(year, kt, colour = run)) +
+figure <- ggplot(filter(biomass_long, year >= 1961, !is.na(kt)), aes(year, kt, colour = run)) +
   geom_line(linewidth = 0.5) +
   geom_vline(xintercept = 2010, linetype = "dashed", colour = "grey50") +
   facet_wrap(~species, scales = "free_y", ncol = 5) +

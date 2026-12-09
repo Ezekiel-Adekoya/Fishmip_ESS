@@ -313,17 +313,18 @@ log10 between model and observations. Lower is better.
 | 1970-2004 (fitted) | 0.298 | 0.350 |
 | 2005-2010 (held out) | 0.437 | 0.464 |
 
-Biomass in the historical run against the survey:
+**Biomass against the survey**, historical run. Black points: survey.
 
-![Biomass in the historical run against the survey](figures/biomass_historical_run.png)
+![figures/biomass_historical_run.png](figures/biomass_historical_run.png)
 
-Catch in the historical run against landings:
+**Catch against landings**, historical run. Black points: landings.
 
-![Catch in the historical run against landings](figures/catch_historical_run.png)
+![figures/catch_historical_run.png](figures/catch_historical_run.png)
 
-The four simulations:
+**Biomass in the four simulations.** Grey seals in thousands feeding in the
+region.
 
-![Biomass in the four simulations](figures/biomass_four_runs_1950_2010.png)
+![figures/biomass_four_runs_1961_2010.png](figures/biomass_four_runs_1961_2010.png)
 
 - No species is lost by 2010 in any of the four simulations.
 - Cod is 98 kt in 2010 (survey 91 kt).
@@ -365,13 +366,21 @@ observations: survey biomass for the demersal groups and landings for catch.
 Pelagic biomass has none, because sand lance, herring and capelin are not
 well sampled by trawl.
 
-![FishMIP outputs: totals](figures/fishmip_totals.png)
+**Totals:** biomass and catch, all fish, pelagic and demersal.
 
-![FishMIP outputs: biomass by length class](figures/fishmip_biomass_by_length_class.png)
+![figures/fishmip_totals.png](figures/fishmip_totals.png)
 
-![FishMIP outputs: catch by length class](figures/fishmip_catch_by_length_class.png)
+**Biomass by length class** (largest length of each species).
 
-![FishMIP outputs: biomass and catch by body weight](figures/fishmip_by_weight_class.png)
+![figures/fishmip_biomass_by_length_class.png](figures/fishmip_biomass_by_length_class.png)
+
+**Catch by length class.**
+
+![figures/fishmip_catch_by_length_class.png](figures/fishmip_catch_by_length_class.png)
+
+**Biomass and catch by body weight.**
+
+![figures/fishmip_by_weight_class.png](figures/fishmip_by_weight_class.png)
 
 ## Assumptions
 
