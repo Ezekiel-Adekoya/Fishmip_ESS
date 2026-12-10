@@ -46,6 +46,7 @@ source("FishMIP3a_ESS_mizer/R/helpers.R")
 source("FishMIP3a_ESS_mizer/R/seal_diet_data.R")
 source("FishMIP3a_ESS_mizer/R/seal_energetics.R")
 source("FishMIP3a_ESS_mizer/R/starvation_mortality.R")
+source("FishMIP3a_ESS_mizer/R/seal_predation_on_skates.R")
 
 with_seal <- readRDS(need_file("FishMIP3a_ESS_mizer/output/model_with_seal.rds", "step 03"))
 params <- with_seal$params
@@ -381,6 +382,8 @@ cat(sprintf("seal age at maturity size: %.1f years | food / metabolic need: %.2f
             seal_age_at_maturity_now(params), min(seal_food_over_need(params), na.rm = TRUE),
             max(seal_food_over_need(params), na.rm = TRUE)))
 
+# The seal-driven mortality of mature skates must have come through the changes above.
+stopifnot(inherits(params, "sealPredationOnSkates"))
 saveRDS(list(params = params, diet_wanted = diet_wanted,
              temperature_by_year = with_seal$temperature_by_year,
              plankton_by_year = with_seal$plankton_by_year,

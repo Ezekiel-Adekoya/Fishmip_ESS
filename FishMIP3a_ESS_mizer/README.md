@@ -91,7 +91,7 @@ GFDL-MOM6-COBALT2 output and WOA climatology in `Gfdl_temp forcing/` and
 | 00b | `00b_build_plankton_resource.R` | Build the plankton resource: GFDL plankton to wet weight, then a size spectrum for each year. |
 | 00c | `00c_set_depth_use.R` | Set where each species lives in the water column. |
 | 01 | `01_set_thermizer_fish_community.R` | Read the pre-therMizer model. Add thermal ranges. Set up therMizer with GFDL temperature and plankton. Set adult natural mortality. Recalibrate the fish to the GFDL resource. |
-| 02 | `02_adjust_fish_community.R` | Reset seven calibration targets. Raise sand lance and herring. Set sand lance maturity to age 2. Lower fishing mortality on pollock, silver hake and witch flounder. Calibrate dogfish catch to its typical landings. Fix two diets. |
+| 02 | `02_adjust_fish_community.R` | Reset seven calibration targets. Raise sand lance and herring. Set sand lance maturity to age 2. Lower fishing mortality on pollock, silver hake and witch flounder. Calibrate dogfish catch to its typical landings. Set skate fishing and adult mortality from the winter skate stock assessment. Fix two diets. |
 | 03 | `03_add_seal_feeding.R` | Remove the seal gear. Add the grey seal as the 20th species in the model (19 fish plus the seal). It eats all 19 fish and the resource; nothing eats or catches it. Its numbers are forced by observed counts (step 06), not modelled. Extend the size range from 110 kg to 337 kg to hold it. Widen the therMizer inputs; the seal gets almost no temperature response (its search rate moves within 2%). |
 | 04 | `04_calibrate_seal_diet.R` | Calibrate what the seal eats and how much: prey size, measured metabolism, diet shares, 28% of food from invertebrates. Cut the largest seal to 200 kg. |
 | 05 | `05_fit_to_observations.R` | Fit the seal's preference for three fish to survey biomass and landings, 1970-2004. Nothing else is fitted to the time series. |
@@ -104,8 +104,9 @@ GFDL-MOM6-COBALT2 output and WOA climatology in `Gfdl_temp forcing/` and
 - `settings.R`: every number, with its source. Start here.
 - `R/run_model.R`: runs the model through the years (steps 05 and 06).
 - `R/seal_energetics.R`, `R/seal_prey_switching.R`,
-  `R/starvation_mortality.R`, `R/seal_pup_survival.R`: the four additions to
-  mizer. Each is explained at the top of its file.
+  `R/starvation_mortality.R`, `R/seal_pup_survival.R`,
+  `R/seal_predation_on_skates.R`: the five additions to mizer. Each is
+  explained at the top of its file.
 - `R/seal_diet_data.R`: scat diets from Sable Island.
 - `inputs/`: every input file except the raw GFDL output (listed above).
 - `fitted_values/`: the values fitted in step 05.
@@ -151,10 +152,60 @@ Nothing is fitted. Two cautions:
   four is a judgement: they are the two closed stocks and the two that kept
   a directed fishery.
 
+## Skates
+
+Calibrated to their 1978-1981 landings, thorny and winter skate were fished
+at 0.01 a year and nothing but a fixed background mortality removed the
+adults. They stayed flat while the survey fell to a tenth. Three things are
+now taken from the stock assessment of winter skate in 4VW (Swain et al.
+2006; DFO 2006) and the assessment of the skate fishery (Simon & Frank
+1995).
+
+- **Fishing in 1978-1981: 0.075 a year.** Skate landings are a fraction of
+  the catch: incidental catches did not have to be reported, and the fall in
+  reported landings in 1977 is put down to misreporting. The assessment,
+  which counts discards, has an exploitation rate of 0.05 to 0.10 a year in
+  the 1970s and 1980s. With the effort forcing the model gives about 0.11 in
+  the 1970s and 0.06 in the 1980s. The model's skate catch is therefore
+  about five times the landings in 1978-1981, and it counts discards.
+- **Directed fishery, 1994-2004: 0.1 a year.** A fishery for skate wings
+  began in 1994, mostly on Banquereau. The bottom trawl effort forcing does
+  not carry it. The assessment has fishing mortality near 0.1 in 2000-2004;
+  landings over survey biomass for the two skates in 1994-2004 is 0.08.
+- **Adult mortality rises with seals, but by less than published.** The
+  assessment found the natural mortality of adult winter skate rose from
+  0.06 a year in the 1970s to 0.13 in the 1980s and 0.31 in 1990-2004, in
+  step with grey seal numbers. The model's seal eats prey of about 20 g, so
+  it takes almost no adult skate through its feeding. Mature skates are
+  instead given a mortality of
+
+```
+0.062 a year  +  0.0005 a year for every thousand seals in the model
+```
+
+  The straight line through the three published values, against the seals
+  feeding in the region, is 0.062 + 0.00335 for every thousand seals. With
+  that line both skates are lost by 2100 at the present number of seals,
+  which is what the assessment expects (no recovery at the present adult
+  mortality, even with no catch). The coexistence check asks that every
+  species persists, so the seal effect is cut to 0.0005: the largest value,
+  in steps of 0.0001, at which both skates settle by 2100. This gives winter
+  skate an adult mortality of 0.10 at the seals of 1990-2004, against the
+  published 0.31.
+
+Thorny skate has no assessment for this region. It is fished as winter
+skate is, keeps its own background mortality, and is given the same
+mortality for every thousand seals. This is by analogy.
+
+The assessment's authors note that the rise in adult mortality could
+instead be catch that was never recorded, such as bycatch in the scallop
+and clam fisheries.
+
 ## How fish are treated
 
 - **Calibration.** Each species is scaled to a target biomass for
-  1978-1981, with catch matched to landings. For 12 species the target is
+  1978-1981, with catch matched to landings (dogfish and the skates
+  excepted; see below and "Skates"). For 12 species the target is
   that of Adekoya et al. (2026), close to the mean survey biomass. Step 02 changes
   the other seven (table below).
 - **Temperature.** therMizer scales each species' feeding and metabolism
@@ -205,6 +256,9 @@ Biomass in kt, 1978-1981.
   fish prey (see "Seal equations").
 - **Invertebrates.** 28% of seal food comes from the resource spectrum
   (Bundy 2004).
+- **Adult skates.** Mature skates die faster the more seals there are (see
+  "Skates"). This is outside the seal's feeding: the skate removed is about
+  3 kt a year in 2010 and is not added to the seals' food.
 - **Starvation.** A fish or seal that cannot cover its metabolism dies at a
   rate set by its energy deficit.
 
@@ -303,6 +357,15 @@ mu(w) = 0.026 a year  +  max(-e, 0) / (0.3 * w)
 mu_j(w_p) = p_j(t) * (weight on w_p from step 3) * total over seals of (1 - f) * a(w) * N(w)
 ```
 
+**9. Mortality seals cause on mature skates**, with `S` the thousands of
+seals in the model. Winter skate:
+
+```
+mu = 0.062 a year + 0.0005 * S
+```
+
+Thorny skate: its background mortality `+ 0.0005 * S`.
+
 **Temperature.** Seals are warm-blooded. Their metabolism does not follow
 water temperature. therMizer's scaling of their search rate is cancelled at
 1978-1981 temperatures and stays within 2% of that in every year.
@@ -314,8 +377,8 @@ log10 between model and observations. Lower is better.
 
 | | Biomass | Catch |
 |---|---|---|
-| 1970-2004 (fitted) | 0.283 | 0.387 |
-| 2005-2010 (held out) | 0.427 | 0.438 |
+| 1970-2004 (fitted) | 0.283 | 0.354 |
+| 2005-2010 (held out) | 0.402 | 0.692 |
 
 **Biomass against the survey**, historical run. Black points: survey.
 
@@ -331,11 +394,21 @@ region.
 ![figures/biomass_four_runs_1961_2010.png](figures/biomass_four_runs_1961_2010.png)
 
 - No species is lost by 2010 in any of the four simulations.
+- **Caveat on the held-out catch score.** The skates' catch is scored
+  against landings, which are a fraction of their catch (see "Skates"). In
+  2005-2010 each skate has one year of landings (2006: 3.4 t of thorny
+  skate and 0.2 t of winter skate), against a model catch of 84 t and 17 t.
+  Without the two skates the held-out catch score is 0.343, not 0.692.
+  Step 07 prints both.
 - Cod averages 134 kt over 2005-2010 (survey 129 kt) and is 99 kt in 2010
   (survey 119 kt).
 - With seals held at their 1961 number, fished cod recovers to about
   1,900 kt by 2010.
 - Seals get 1.14 times the food their metabolism needs in 2010.
+- Thorny skate falls from 87 kt in 1970-1976 to 45 kt in 2000-2010 (survey
+  117 to 12 kt); winter skate from 14 to 9 kt (survey 18 to 2 kt). Most of
+  the fall is the directed fishery of 1994-2004: with seals held at their
+  1961 number the two end at 50 and 11 kt.
 - Coexistence check: no species is lost by 2100 in any of the four
   simulations, under constant environmental and fishing conditions after
   2010. Cod settles at 29 kt with seals at their present number.
@@ -403,6 +476,15 @@ Set in `settings.R`. Check these first when judging the model.
   Bundy (2005).
 - **Fishing mortality in 1978-1981:** pollock 0.5, silver hake 0.6, witch
   flounder 0.3. None has an accepted assessment for those years.
+- **Thorny skate is treated as winter skate is.** Its fishing mortality and
+  its mortality from seals are winter skate's; nothing is published for it
+  in this region.
+- **Seal effect on mature skates:** 0.0005 a year for every thousand seals,
+  about a seventh of what the winter skate assessment implies. Set so that
+  the skates persist to 2100, not from data.
+- **Skate fishing mortality:** 0.075 a year in 1978-1981 and 0.1 a year in
+  the directed fishery of 1994-2004, for all fully selected sizes. The
+  second is published for 2000-2004 only.
 - **Sand lance reproduction level:** 0.98.
 - **Energy values:** fish eaten 5.5 kJ/g, seal tissue 15 kJ/g. Body reserves
   for starvation: 0.1 of body weight for fish, 0.3 for seals.
@@ -419,15 +501,21 @@ Most important first.
   is about four fifths of the fish biomass in the model and about half of
   what seals eat.
   It is not measured.
+- **The skates decline about half as far as the survey.** Thorny skate ends
+  3.8 times its survey in 2005-2010 and winter skate 8 times. The seal
+  effect that would close the gap (the published one) loses both skates by
+  2100, so the smaller value is used; see "Skates". The model's skates
+  cannot bear the mortality the assessment estimates. Either the model's
+  skates are not productive enough, or the stocks are in fact not viable at
+  present seal numbers, as the assessment concludes.
 - **Several stocks do not decline after 1990 as observed:** haddock,
-  monkfish, the hakes and the skates. This is most of the error in the
-  held-out years (biomass score 0.427). The skates and monkfish are flat or
-  rising in the model while the survey falls to a tenth or less.
+  monkfish and the hakes. This is most of the error in the held-out years
+  (biomass score 0.402). Monkfish rises in the model while the survey falls
+  to a thirtieth; it ends 17 times its survey.
 - **No fitted starting state.** An earlier version multiplied each species'
   abundance in 1961 by a fitted factor. It was dropped: the factors wore off
   within a decade or two, and for the skates and monkfish that wearing-off
-  was the only decline the model showed. Without them the fit to 2005-2010
-  is slightly better.
+  was the only decline the model showed.
 - **Cod is low with seals at their present number:** 29 kt by 2100 in the
   coexistence check.
 - **Yellowtail flounder and longhorn sculpin end below their surveys:**
@@ -441,12 +529,12 @@ Most important first.
 - **Prey are too small for cod and plaice.** Cod eaten average 65 g, against
   201 g in scats.
 - **Seal ration.** Each seal eats 2.04 t of fish a year in 1978-1981 and
-  1.73 t in 2010. Published figures for comparison:
+  1.76 t in 2010. Published figures for comparison:
   - 1.73 t a year (Mohn & Bowen 1996).
   - 2 t a year, the most a seal eats, fixed in the cod models of Neuenhoff
     et al. (2019) and Rossi et al. (2024), after Benoit et al. (2011).
   - 346 kt eaten by seals in 4VsW in 2010 (O'Boyle & Sinclair 2012); the
-    model's seals eat 301 kt of fish in the region that year.
+    model's seals eat 306 kt of fish in the region that year.
 
   So the fish ration is consistent with these. Two cautions. The model's
   seals also eat invertebrates (28% of their food in 1978-1981), so their
@@ -456,7 +544,7 @@ Most important first.
   floor sets the amount. Seals mature at 3.3 years.
 - **The coexistence check is not a projection.** Conditions are held at
   their 2001-2010 averages. A few stocks are still changing slowly in 2100
-  in the simulations with seals held at 1961 (up to 9% over the last 20
+  in the simulations with seals held at 1961 (up to 12% over the last 20
   years).
 
 ## References
@@ -483,6 +571,9 @@ Most important first.
 - Bundy, A. (2005) Structure and functioning of the eastern Scotian Shelf
   ecosystem before and after the collapse of groundfish stocks in the early
   1990s. Can. J. Fish. Aquat. Sci. 62: 1453-1473. doi:10.1139/f05-085
+- DFO (2006) Recovery potential assessment for winter skate on the eastern
+  Scotian Shelf (NAFO Division 4VW). DFO Can. Sci. Advis. Sec. Sci. Advis.
+  Rep. 2005/062.
 - den Heyer, C.E., Bowen, W.D. & McMillan, J.I. (2014) Long-term changes in
   grey seal vital rates at Sable Island estimated from POPAN mark-resighting
   analysis of branded seals. DFO Can. Sci. Advis. Sec. Res. Doc. 2013/021.
@@ -516,12 +607,17 @@ Most important first.
   potential impacts of grey seal predation and fishery bycatch/discards on
   cod productivity on the Western Scotian Shelf and in the Bay of Fundy.
   ICES J. Mar. Sci. 81: 944-960. doi:10.1093/icesjms/fsae053
+- Simon, J.E. & Frank, K.T. (1995) An assessment of the skate fishery in
+  Division 4VsW. DFO Atl. Fish. Res. Doc. 95/71.
 - Smout, S., Rindorf, A., Hammond, P.S., Harwood, J. & Matthiopoulos, J.
   (2014) Modelling prey consumption and switching by UK grey seals. ICES J.
   Mar. Sci. 71: 81-89. doi:10.1093/icesjms/fst109
 - Sparling, C.E. & Fedak, M.A. (2004) Metabolic rates of captive grey seals
   during voluntary diving. J. Exp. Biol. 207: 1615-1624.
   doi:10.1242/jeb.00952
+- Swain, D.P., Jonsen, I.D. & Myers, R.A. (2006) Recovery potential
+  assessment of 4T and 4VW winter skate (*Leucoraja ocellata*): population
+  models. DFO Can. Sci. Advis. Sec. Res. Doc. 2006/004.
 - Trzcinski, M.K., Mohn, R. & Bowen, W.D. (2006) Continued decline of an
   Atlantic cod population: how important is gray seal predation? Ecol. Appl.
   16: 2276-2292. Cited through Hammill et al. (2017).

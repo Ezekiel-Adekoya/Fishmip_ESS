@@ -115,6 +115,50 @@ fishing_mortality_wanted <- c("Pollock" = 0.5, "Silver Hake" = 0.6, "Witch Floun
 # year.
 dogfish_landings_years <- 1970:2004
 
+# Fishing mortality (a year) on fully selected thorny and winter skate in the
+# calibration years. Skate landings are a fraction of the catch: there was no
+# requirement to report incidental catches, and the fall in reported landings
+# in 1977 is put down to misreporting (Simon & Frank 1995, DFO Atl. Fish.
+# Res. Doc. 95/71). The stock assessment for winter skate, which counts
+# discards, has an exploitation rate of 0.05-0.10 a year in the 1970s and
+# 1980s (Swain, Jonsen & Myers 2006, DFO Res. Doc. 2006/004). The skates'
+# catchability is set to give the middle of that range in the calibration
+# years; with the effort forcing this is about 0.11 in the 1970s and 0.06 in
+# the 1980s. Thorny skate is ASSUMED to be fished as winter skate is.
+skate_fishing_mortality_wanted <- 0.075
+
+# The directed skate fishery. From 1994 a fishery for skate wings took
+# winter and thorny skate, mostly on Banquereau; quotas were cut from 2,000 t
+# to 200 t by 2002. The bottom trawl effort forcing does not carry it (it
+# follows the cod and haddock fleet). In these years both skates are fished
+# at this rate whatever the effort. The assessment has fishing mortality
+# near 0.1 in 2000-2004 for winter skate (DFO Sci. Advis. Rep. 2005/062);
+# landings over survey biomass for the two skates together in 1994-2004 is
+# 0.08. After 2004 the skates go back to the effort forcing: no landings
+# were found for those years.
+skate_directed_fishery_years <- 1994:2004
+skate_directed_fishery_mortality <- 0.1
+
+# Natural mortality of mature skates and grey seals (R/seal_predation_on_skates.R).
+# Winter skate's adult natural mortality was estimated at 0.06 a year in the
+# 1970s, 0.13 in the 1980s and 0.31 in 1990-2004 (Swain et al. 2006), when 7,
+# 12 and 75 thousand seals fed in the region. The straight line through
+# those is 0.062 a year without seals and 0.00335 a year for every thousand
+# seals.
+#   Without seals: 0.062, from that line.
+#   For every thousand seals: 0.0005, about a seventh of that line. With the
+#   line's own value both skates are lost by 2100 at the present number of
+#   seals (187 thousand), and they are still lost with the mortality held at
+#   0.31. The assessment expects no recovery at that mortality either. The
+#   value here is the largest, in steps of 0.0001 and with the model
+#   recalibrated for each, at which both skates settle by 2100 in the
+#   coexistence check (less than 5% change over the last 20 years; at
+#   0.0006 winter skate is still falling by 6%). It gives winter skate an
+#   adult mortality of 0.10 at 75 thousand seals, against the published
+#   0.31, so the model's skates decline about half as far as the survey.
+winter_skate_adult_mortality_without_seals <- 0.062
+skate_adult_mortality_per_thousand_seals <- 0.0005
+
 # Reproduction level: recruitment in the calibrated state as a fraction of
 # the most the stock can ever produce. Near 1, recruitment is pinned at its
 # ceiling: the stock is stable but cannot grow. Lower, it can grow when its

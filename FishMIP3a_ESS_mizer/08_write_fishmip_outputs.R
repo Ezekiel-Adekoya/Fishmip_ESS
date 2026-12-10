@@ -68,6 +68,7 @@ source("FishMIP3a_ESS_mizer/settings.R")
 source("FishMIP3a_ESS_mizer/R/helpers.R")
 source("FishMIP3a_ESS_mizer/R/seal_energetics.R")
 source("FishMIP3a_ESS_mizer/R/starvation_mortality.R")
+source("FishMIP3a_ESS_mizer/R/seal_predation_on_skates.R")
 
 four_runs <- readRDS(need_file("FishMIP3a_ESS_mizer/output/four_runs.rds", "step 06"))
 params <- readRDS(need_file("FishMIP3a_ESS_mizer/output/calibrated_model.rds", "step 04"))$params

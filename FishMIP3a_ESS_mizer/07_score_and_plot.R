@@ -46,9 +46,10 @@ landings <- readRDS("FishMIP3a_ESS_mizer/inputs/landings.rds") |>
 # ---- Score against observations ------------------------------------------------
 
 # Mean over species of each species' mean squared log10 difference between
-# the model and the data, for the years given.
-score <- function(modelled_by_year, data, years) {
-  data <- data[data$year %in% years & data$species %in% scored_species, ]
+# the model and the data, for the years given. `leave_out` names species to
+# leave out of the mean.
+score <- function(modelled_by_year, data, years, leave_out = character(0)) {
+  data <- data[data$year %in% years & data$species %in% setdiff(scored_species, leave_out), ]
   data$modelled <- modelled_by_year[cbind(as.character(data$year), data$species)]
   data <- data[is.finite(data$modelled) & data$modelled > 0, ]
   mean(tapply((log10(data$modelled) - log10(data$observed))^2, data$species, mean))
@@ -62,6 +63,15 @@ scores <- data.frame(
 cat("scores for the historical run (lower is better):\n")
 print(format(scores, digits = 3), row.names = FALSE)
 write.csv(scores, "FishMIP3a_ESS_mizer/output/scores.csv", row.names = FALSE)
+
+# The skates' catch is scored against landings, which are a fraction of
+# their catch (settings.R), and in the held-out years each skate has one
+# year of landings (2006: 3.4 t and 0.2 t). The held-out catch score without
+# the two skates is printed for comparison.
+skates <- c("Thorny Skate", "Winter Skate")
+cat(sprintf("catch score for 2005-2010 without the skates: %.3f (with them: %.3f)\n",
+            score(historical$catch, landings, held_out_years, leave_out = skates),
+            scores$catch[2]))
 
 # Model biomass over survey biomass for each species, in the calibration
 # years and in the held-out years.

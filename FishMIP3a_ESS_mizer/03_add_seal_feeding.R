@@ -21,7 +21,9 @@
 #   4. A seal is warm-blooded. therMizer scales every species' search rate
 #      and metabolism with water temperature, so the seal's are divided by
 #      that scaling at the calibration temperature, which cancels it there.
-#   5. The model is settled with seals held at their number and each fish
+#   5. The mortality of mature skates, tied to a fixed number of seals in
+#      step 02, is tied to the seal species.
+#   6. The model is settled with seals held at their number and each fish
 #      rescaled to its target biomass.
 #
 # Reads   FishMIP3a_ESS_mizer/output/fish_community.rds (step 02)
@@ -37,6 +39,7 @@
 suppressPackageStartupMessages({library(mizer); library(therMizer)})
 source("FishMIP3a_ESS_mizer/settings.R")
 source("FishMIP3a_ESS_mizer/R/helpers.R")
+source("FishMIP3a_ESS_mizer/R/seal_predation_on_skates.R")
 
 fish_community <- readRDS(need_file("FishMIP3a_ESS_mizer/output/fish_community.rds", "step 02"))
 paper2_seal <- readRDS("FishMIP3a_ESS_mizer/inputs/grey_seal_from_paper2.rds")
@@ -212,6 +215,12 @@ params <- setMetabolicRate(params, metab = metabolism)
 params <- set_seal_outside_food(params)
 
 model <- with_calibration_conditions(params)
+
+# ---- 5. Tie the mortality of mature skates to the seal species -----------------
+
+# In step 02 the seals behind this mortality were a fixed number, the same
+# one the seal species is given here (R/seal_predation_on_skates.R).
+model <- add_seal_predation_on_skates(model)
 # The resource at its mean for the calibration years, held constant.
 initialNResource(model) <- {
   resource_at_size <- 10^colMeans(plankton_by_year[as.character(calibration_years), ]) /
@@ -224,7 +233,7 @@ stopifnot(isTRUE(all.equal(model@search_vol["Grey Seal", ], search_rate["Grey Se
           isTRUE(all.equal(unname(model@initial_n_pp[resource_classes]),
                            unname(fish_community@initial_n_pp))))
 
-# ---- 5. Settle the model -------------------------------------------------------
+# ---- 6. Settle the model -------------------------------------------------------
 
 report <- function(label, model) {
   cat(sprintf("%-10s fish %.3f g/m2 | seals %.1f thousand | largest fish erepro %.3g\n", label,
@@ -246,6 +255,7 @@ for (pass in 1:5) {
 model <- solve_steady(model)
 report("final", model)
 
+stopifnot(inherits(model, "sealPredationOnSkates"))
 saveRDS(list(params = model, seals_wanted_thousand = seals_wanted_thousand,
              temperature_by_year = temperature_by_year, plankton_by_year = plankton_by_year,
              time_in_layer = time_in_layer, exposure = exposure),

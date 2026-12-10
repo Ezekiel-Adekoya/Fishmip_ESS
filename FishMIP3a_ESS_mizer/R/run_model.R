@@ -22,7 +22,7 @@
 # what the cod assessment models of Neuenhoff et al. (2019) and Rossi et al.
 # (2024) do.
 #
-# Needs settings.R, helpers.R and the four seal files in R/ to be sourced
+# Needs settings.R, helpers.R and the five seal files in R/ to be sourced
 # first.
 
 # ---- Set up a run --------------------------------------------------------------
@@ -68,6 +68,13 @@ build_run_setup <- function() {
     own_rate_factor[species] <- change_in_landings_rate / change_in_effort
   }
 
+  # The directed skate fishery (settings.R): the gear that takes each skate.
+  skate_gear <- sapply(c("Thorny Skate", "Winter Skate"), function(species) {
+    gear <- as.character(gear_table$gear[gear_table$species == species])
+    stopifnot(length(gear) == 1)
+    gear
+  })
+
   # After 2010 every year is given the average of a series over
   # years_averaged_after_2010.
   carry_on_at_average <- function(by_year) {
@@ -92,6 +99,8 @@ build_run_setup <- function() {
   # Fish and seals that cannot cover their metabolism die of hunger. No effect
   # in the calibrated state.
   model <- add_starvation_mortality(model)
+  # Mature skates die faster the more seals there are.
+  model <- add_seal_predation_on_skates(model)
   # The seal's preference shifts with prey availability, measured against the
   # calibrated state, where the shift is nil.
   model <- add_seal_prey_switching(model, reference_n = params@initial_n)
@@ -102,7 +111,7 @@ build_run_setup <- function() {
        fish_size_bins = (length(params@w_full) - length(params@w) + 1):length(params@w_full),
        seal_counts = seal_counts, seals_after_last_count = mean(tail(seal_counts, 8)),
        effort_by_year = effort_by_year, own_rate_gear = own_rate_gear,
-       own_rate_factor = own_rate_factor, last_year = last_year)
+       own_rate_factor = own_rate_factor, skate_gear = skate_gear, last_year = last_year)
 }
 
 # Thousands of seals in an abundance array (species x size).
@@ -211,6 +220,15 @@ run_from_1961 <- function(setup, model, start, fished, seals, run_to) {
           setup$own_rate_factor[[species]]
       }
     }
+    # In the years of the directed skate fishery both skates are fished at
+    # its rate, whatever the effort of the gear.
+    if (fished && year %in% skate_directed_fishery_years) {
+      for (species in names(setup$skate_gear)) {
+        gear <- setup$skate_gear[[species]]
+        year_model@catchability[gear, species] <-
+          skate_directed_fishery_mortality / effort[as.character(year), gear]
+      }
+    }
     year_model@initial_n[]    <- abundance
     year_model@initial_n_pp[] <- resource
     simulation <- quietly(project(year_model,
@@ -263,8 +281,16 @@ fish_eaten_by_seals <- function(setup, model, abundance, resource, year) {
   pred_rate <- quietly(getPredRate(model, n = abundance, n_pp = resource, t = year))[
     "Grey Seal", setup$fish_size_bins]
   preference <- seal_preference_now(model, abundance)["Grey Seal", ]
-  sapply(setup$fish, function(species)
+  eaten <- sapply(setup$fish, function(species)
     sum(preference[species] * pred_rate * abundance[species, ] * params@w * params@dw)) / 1e9
+  # Mature skates the seals take in pieces (R/seal_predation_on_skates.R).
+  from_seals <- skate_mortality_from_seals(model, abundance)
+  is_mature <- model@other_params$other$seal_predation_on_skates$is_mature
+  for (skate in names(from_seals)) {
+    eaten[skate] <- eaten[skate] + from_seals[[skate]] *
+      sum(abundance[skate, is_mature[skate, ]] * (params@w * params@dw)[is_mature[skate, ]]) / 1e9
+  }
+  eaten
 }
 
 # All the food a seal eats divided by what it needs to cover its metabolism,
