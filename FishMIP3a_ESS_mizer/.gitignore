@@ -1,0 +1,5 @@
+# Large files that the steps rebuild. The simulations (four_runs.rds) are kept.
+output/*.rds
+!output/four_runs.rds
+output/*.log
+output/chain_status.txt
