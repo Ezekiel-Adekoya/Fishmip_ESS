@@ -29,7 +29,31 @@
 
 # Loads the calibrated model from step 04 and prepares everything the runs
 # share. Returns a list; the other functions take it as `setup`.
-build_run_setup <- function() {
+#
+# The model is calibrated once, to 1978-1981. Running it over other years
+# needs only forcing for those years, not a new calibration. To run past
+# 2010, give the temperature and plankton for the later years:
+#   temperature_after_2010   a matrix with a row for each year from 2011 (row
+#                            names are the years) and the two depth layers
+#                            in columns, as in forcing/temperature_by_layer_1861_2010.csv
+#   plankton_after_2010      a matrix with the same years in rows and log10
+#                            numbers in each resource size class in columns,
+#                            as step 00b writes
+# The run then goes to the last year given. Without them, a run past 2010
+# (years_after_2010 in settings.R) holds temperature and plankton at their
+# averages for years_averaged_after_2010. Either way, effort after 2010 is
+# held at its average for those years and seals stay at the average of the
+# last eight counts; to use other effort, change the rows of
+# setup$effort_by_year before running.
+build_run_setup <- function(temperature_after_2010 = NULL, plankton_after_2010 = NULL) {
+  forcing_given <- !is.null(temperature_after_2010)
+  stopifnot(forcing_given == !is.null(plankton_after_2010))
+  if (forcing_given) {
+    stopifnot(identical(rownames(temperature_after_2010), rownames(plankton_after_2010)),
+              identical(as.integer(rownames(temperature_after_2010)),
+                        2010L + seq_len(nrow(temperature_after_2010))))
+    years_after_2010 <- nrow(temperature_after_2010)
+  }
   calibrated <- readRDS(need_file("FishMIP3a_ESS_mizer/output/calibrated_model.rds", "step 04"))
   params <- calibrated$params
   all_species <- as.character(params@species_params$species)
@@ -88,10 +112,33 @@ build_run_setup <- function() {
   }
   effort_by_year <- carry_on_at_average(effort_by_year)
 
+  # Temperature and plankton for every year of the run: the series to 2010,
+  # then the years given, or the averages carried on.
+  join_years <- function(to_2010, after) {
+    joined <- rbind(to_2010, after)
+    names(dimnames(joined)) <- names(dimnames(to_2010))
+    joined
+  }
+  if (forcing_given) {
+    temperature_by_year <- join_years(
+      calibrated$temperature_by_year,
+      temperature_after_2010[, colnames(calibrated$temperature_by_year), drop = FALSE])
+    # Size classes above the resource's largest hold none (-100).
+    sizes_missing <- ncol(calibrated$plankton_by_year) - ncol(plankton_after_2010)
+    stopifnot(sizes_missing >= 0)
+    plankton_after_2010 <- cbind(plankton_after_2010,
+                                 matrix(-100, nrow(plankton_after_2010), sizes_missing))
+    colnames(plankton_after_2010) <- colnames(calibrated$plankton_by_year)
+    plankton_by_year <- join_years(calibrated$plankton_by_year, plankton_after_2010)
+  } else {
+    temperature_by_year <- carry_on_at_average(calibrated$temperature_by_year)
+    plankton_by_year <- carry_on_at_average(calibrated$plankton_by_year)
+  }
+
   # The model with temperature and plankton changing from year to year.
   model <- quietly(upgradeTherParams(
-    params, ocean_temp = carry_on_at_average(calibrated$temperature_by_year),
-    n_pp_array = carry_on_at_average(calibrated$plankton_by_year),
+    params, ocean_temp = temperature_by_year,
+    n_pp_array = plankton_by_year,
     vertical_migration_array = calibrated$time_in_layer, exposure_array = calibrated$exposure,
     aerobic_effect = TRUE, metabolism_effect = TRUE))
   stopifnot(!anyNA(scaled_temp_effect(model, 1861)),

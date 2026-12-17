@@ -115,9 +115,12 @@ GFDL-MOM6-COBALT2 output and WOA climatology in `Gfdl_temp forcing/` and
 - `forcing/`: the temperature, plankton resource and depth-use files made by
   steps 00a to 00c.
 - `fishmip_output/`: the FishMIP output files, with and without fishing.
-- `output/`, `figures/`: what the scripts write. The four simulations are
-  saved in `output/four_runs.rds`. The other `.rds` files (the model at each
-  step) are not kept in git; rerun the steps to rebuild them.
+- `load_and_run.R`: load the calibrated model and run it. The shortest way
+  in; see "Pick up this model" at the end.
+- `output/`, `figures/`: what the scripts write. Two `.rds` files are kept
+  in git: the calibrated model (`output/calibrated_model.rds`) and the four
+  simulations (`output/four_runs.rds`). The model at the earlier steps is
+  not kept; rerun the steps to rebuild it.
 
 ## Fishing after 1993
 
@@ -621,3 +624,108 @@ Most important first.
 - Trzcinski, M.K., Mohn, R. & Bowen, W.D. (2006) Continued decline of an
   Atlantic cod population: how important is gray seal predation? Ecol. Appl.
   16: 2276-2292. Cited through Hammill et al. (2017).
+
+## Pick up this model
+
+For someone taking the model on. You do not need to redo the calibration.
+
+### Get it
+
+- Take the whole `FishMIP3a_ESS_mizer/` folder. The parameters alone will
+  not run: the model's additions to mizer are in `R/`, and they must be
+  sourced before the model is loaded.
+- Install the package versions in `renv.lock` (R 4.5, mizer 3.4,
+  therMizer 1.1).
+- The raw GFDL files outside the folder are needed only to rebuild the
+  forcing (steps 00a and 00b).
+
+### Load and run
+
+From the top folder of the repository (about two minutes):
+
+```bash
+Rscript FishMIP3a_ESS_mizer/load_and_run.R
+```
+
+It loads the calibrated model, runs the historical simulation and prints
+numbers to check against: cod 1,090, 551 and 99 kt in 1961, 1985 and 2010,
+and 174 thousand seals eating 306 kt of fish in 2010.
+
+### Run with `run_model()`, not `project()`
+
+Three things happen in `R/run_model.R`, outside the parameters. A plain
+`project()` leaves them out.
+
+- Seal numbers are set from the observed counts at the start of every year.
+- Cod, haddock, pollock and redfish change catchability from 1993.
+- The skates are fished at a fixed rate in 1994-2004.
+
+### Run past 2010
+
+The model is calibrated once, to 1978-1981. A longer run needs forcing for
+the extra years, not a new calibration. Give the temperature and plankton
+for the years after 2010:
+
+```r
+setup <- build_run_setup(temperature_after_2010 = temperature,   # years in rows, two depth layers
+                         plankton_after_2010 = plankton)         # years in rows, resource size classes
+run <- run_model(setup, fished = TRUE, seals = "counts", pre_run_passes = 1,
+                 seal_preference_factors = seal_preference_factors)
+```
+
+- The run goes to the last year given. The years to 2010 are unchanged.
+- The two matrices have the layout of the files in `forcing/`, with the
+  years as row names.
+- Effort after 2010 is held at its 2001-2010 average. To use other effort,
+  change the rows of `setup$effort_by_year` before running.
+- Seals after the last count (2021) stay at the average of the last eight
+  counts.
+- No forcing beyond 2010 comes with this folder. The series to 2100 in
+  `Ess_Fishmip_data/` joins GFDL-ESM4 SSP5-8.5 to the 3a series on single
+  years (2010 and 2015), and 2010 was a warm year. Rebuild that join before
+  using it.
+
+### Change something
+
+- Every number is in `settings.R`, with its source.
+- A change takes effect from the step that reads it. Rerun from that step
+  to step 08.
+- New forcing, effort or seal counts need no step rerun: they are read when
+  the model is run.
+
+### Check your set-up
+
+- Run the steps from a clean checkout. The scores should be 0.283 and 0.354
+  (1970-2004) and 0.402 and 0.692 (2005-2010).
+- Run `tests/check_coexistence_to_2100.R`. It should pass.
+- After a rerun git shows no file as changed except
+  `output/calibrated_model.rds`. That file holds the time it was made; its
+  contents are the same.
+
+### Know the weak points
+
+Read "Assumptions" and "Additional notes" above. The ones that matter most
+for new work:
+
+- **Sand lance** is set at 6,000 kt, four fifths of the fish biomass. It is
+  assumed.
+- **The seal effect on skates** is set so the skates persist, at a seventh
+  of what the winter skate assessment implies.
+- **Thorny skate's thermal limit** (5.0 °C) is passed in 2000 and 2009. With
+  temperature held at its 1961-1970 mean, thorny skate is 45% higher in
+  2001-2010. In a warmer run this limit, and those of the hakes, redfish and
+  halibut (7.8 to 7.9 °C), will decide the result.
+- **Monkfish** ends 17 times its survey.
+- **Climate has little effect over 1961-2010.** With temperature and plankton
+  held constant, 16 of 19 species change by 4% or less. Fishing and seals
+  drive the model.
+
+### Avoid these traps
+
+- **Thermal limits.** Editing `temp_min` or `temp_max` in the species
+  parameters of a built model does not change the limits therMizer uses.
+  Check the stored values after any change.
+- **Paths.** Every script runs from the top folder of the repository.
+- **Seal biomass in 2010.** In `output/four_runs.rds` the seal's own biomass
+  for 2010 is about 5% off, because that year is saved before the seals are
+  set to the count. Seal numbers, fish eaten and all fish values are right.
