@@ -1,0 +1,8 @@
+# Files that the steps rebuild. Two are kept: the simulations (four_runs.rds)
+# and the calibrated model (calibrated_model.rds), so the model can be loaded
+# and run without redoing the calibration.
+output/*.rds
+!output/four_runs.rds
+!output/calibrated_model.rds
+output/*.log
+output/chain_status.txt
